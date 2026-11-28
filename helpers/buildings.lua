@@ -103,6 +103,10 @@ buildings.BuildingNames = {
     "Armorer's Chalet (Terrace)", -- 24x24
     "Apothecary's Townhouse", -- 24x24
     "Apothecary's Manor", -- 24x24
+    "Aquafarm", -- 16x16
+    "Miner’s Farmhouse", -- 24x24
+    "Harvester’s Farmhouse", -- 24x24
+    "Swept Roof Cottage", -- 16x16
 }
 
 -- name -> numeric id, derived from BuildingNames order (id 0 = "Unknown")
