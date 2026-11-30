@@ -601,4 +601,18 @@
             min_long = 9,
         },
     },
+    {
+        px = 2134.7,
+        py = 985.9,
+        sextant = {
+            deg_long = 3,
+            deg_lat = 0,
+            sec_long = 25,
+            min_lat = 0,
+            longitude = "W",
+            latitude = "N",
+            sec_lat = 38,
+            min_long = 22,
+        },
+    },
 }
