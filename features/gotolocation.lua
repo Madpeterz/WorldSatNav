@@ -3,7 +3,10 @@ local settingsModule = require("WorldSatNav/core/settings")
 local helpers = require("WorldSatNav/helpers")
 local eventbus = require("WorldSatNav/core/eventbus")
 local eventtopics = require("WorldSatNav/core/eventtopics")
+local pathfinder = require("WorldSatNav/features/pathfinder")
 local gotoLocation = {}
+-- Long enough for a pathfinder list ("path|||" + ~30 chars per sextant).
+local GOTO_MAX_TEXT_LENGTH = 2000
 local GOTO_TARGET_TEXT = ""
 
 local DEFAULT_LABEL = "Destination"
@@ -100,6 +103,11 @@ local function CLOSE_GOTO_WINDOW()
 		ResetToGotoMode()
 		return
 	end
+	if pathfinder.IsPathInput(GOTO_TARGET_TEXT) then
+		helpers.DevLog("GOTO input is a pathfinder path")
+		eventbus.TriggerEvent(eventtopics.topics.pathfinder.start, GOTO_TARGET_TEXT)
+		return
+	end
 	if GOTO_TARGET_TEXT ~= "" then
 		local sextant = ParseGotoTargetText(GOTO_TARGET_TEXT)
 		if sextant ~= nil then
@@ -127,7 +135,7 @@ local function CreateUI(parent, width, height)
 	window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
     window.Background:SetColor(1,1,1,0.9)
 	window.Background:Show(true)
-		window.textinput = helpers.createTextInput("textinput", window, 10, 0, 175, 20, DEFAULT_HINT, 100, DEFAULT_LABEL, function(text)
+		window.textinput = helpers.createTextInput("textinput", window, 10, 0, 175, 20, DEFAULT_HINT, GOTO_MAX_TEXT_LENGTH, DEFAULT_LABEL, function(text)
 		GOTO_TARGET_TEXT = text
 		helpers.DevLog("gotoTarget set to " .. tostring(GOTO_TARGET_TEXT))
     end)

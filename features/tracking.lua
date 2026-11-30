@@ -33,6 +33,7 @@ local currentNextButtonCallback = nil
 local EVENT_NEXT_MAP = eventtopics.topics.tracking.nextMap
 local EVENT_NEXT_SHIP = eventtopics.topics.tracking.nextShip
 local EVENT_NEXT_GUIDED = eventtopics.topics.tracking.nextGuided
+local EVENT_NEXT_PATH = eventtopics.topics.tracking.nextPath
 
 -- Teleport-vs-walk model. Walking straight to the target takes
 -- directDistance / WALK_SPEED_MPS. Teleporting to the nearest same-region
@@ -184,6 +185,10 @@ local function InvokeNextGuidedCallback()
 	eventbus.TriggerEvent(EVENT_NEXT_GUIDED)
 end
 
+local function InvokeNextPathCallback()
+	eventbus.TriggerEvent(EVENT_NEXT_PATH)
+end
+
 function tracking.IsActive()
 	if TRACK_WINDOW == nil then
 		return false
@@ -254,6 +259,8 @@ function tracking.RefreshNextButton()
 		tracking.AssignNextButton("Ship", InvokeNextShipCallback)
 	elseif currentTrackedType == "Dawns" then
 		tracking.AssignNextButton("point", InvokeNextGuidedCallback)
+	elseif currentTrackedType == "Path" then
+		tracking.AssignNextButton("point", InvokeNextPathCallback)
 	else
 		tracking.AssignNextButton(nil, nil)
 	end

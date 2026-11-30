@@ -11,6 +11,7 @@ local tracking = require("WorldSatNav/features/tracking")
 local radar = require("WorldSatNav/features/radar")
 local gps = require("WorldSatNav/features/gps")
 local gotolocation = require("WorldSatNav/features/gotolocation")
+local pathfinder = require("WorldSatNav/features/pathfinder")
 local dawnsdrop = require("WorldSatNav/features/dawnsdrop")
 local equip = require("WorldSatNav/features/equip")
 local calibration = require("WorldSatNav/features/calibration")
@@ -24,7 +25,7 @@ local settings = require("WorldSatNav/core/settings")
 local WorldSatNav = {
 	name = "WorldSatNav",
 	author = "Madpeter",
-	version = "1.6.4",
+	version = "1.6.5",
 	desc = "Im still not sure where to go"
 }
 
@@ -47,6 +48,7 @@ local function OnLoad()
 	demos.OnLoad()
 	timers.OnLoad()
 	gotolocation.OnLoad()
+	pathfinder.OnLoad()
 	dawnsdrop.OnLoad()
 	treasuremaps.OnLoad()
 	ships.OnLoad()
@@ -118,6 +120,7 @@ local function OnUnload()
 	tracking.OnUnload()
 	radar.OnUnload()
 	gotolocation.OnUnload()
+	pathfinder.OnUnload()
 	dawnsdrop.OnUnload()
 	demos.OnUnload()
 	timers.OnUnload()

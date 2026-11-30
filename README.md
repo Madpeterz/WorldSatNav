@@ -81,6 +81,16 @@ when a timer goes off you get an alert with a Track button to guide you back to 
 repeating timers stay on schedule (they count from when they were due, not when you noticed),
 single timers turn grey once done and stay until you delete them from "List timers".
 
+### Pathfinder
+
+Got a route to follow? open the goto box and paste `path|||` followed by a list of sextants, e.g.
+
+`path|||33°12'10" N, 120°03'04" E, 34°01'00" N, 121°00'00" E`
+
+you will be tracked to the first point, click "Next point" on the tracker to move on to the next one.
+pressing Next on the last point ends the path. Plain numbers work too (`33 12 10 N, 120 3 4 E`),
+and points can be split by commas, semicolons or new lines.
+
 ### Dawnsdrop 
 
 Had too much PVP today? then switching to dawnsdrop and selecting a type and target 

@@ -26,6 +26,7 @@ local files = {
     "sound",
     "countdown",
     "timers",
+    "pathfinder",
 }
 
 for _, name in ipairs(files) do

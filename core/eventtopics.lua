@@ -22,6 +22,7 @@ local eventtopics = {
 			nextMap = "tracking.nextMap",
 			nextShip = "tracking.nextShip",
 			nextGuided = "tracking.nextGuided",
+			nextPath = "tracking.nextPath",
 			custom = "tracking.custom",
 			targetRenamed = "tracking.targetRenamed",
 		},
@@ -66,6 +67,9 @@ local eventtopics = {
 		},
 		radar = {
 			setEnabled = "radar.setEnabled",
+		},
+		pathfinder = {
+			start = "pathfinder.start",
 		},
 		render = {
 			redrawMap = "render.redrawMap",

@@ -109,7 +109,7 @@ local function updateNextButton()
 		label = "Next Map"
 	elseif radarCurrentType == "Ship" then
 		label = "Next Ship"
-	elseif radarCurrentType == "Dawns" then
+	elseif radarCurrentType == "Dawns" or radarCurrentType == "Path" then
 		label = "Next point"
 	end
 	if label ~= nil then
@@ -338,6 +338,8 @@ local function createRadarUI()
 			eventbus.TriggerEvent(eventtopics.topics.tracking.nextShip)
 		elseif radarCurrentType == "Dawns" then
 			eventbus.TriggerEvent(eventtopics.topics.tracking.nextGuided)
+		elseif radarCurrentType == "Path" then
+			eventbus.TriggerEvent(eventtopics.topics.tracking.nextPath)
 		end
 	end
 	window.nextBtn:SetHandler("OnClick", window.nextBtn.OnClick)
