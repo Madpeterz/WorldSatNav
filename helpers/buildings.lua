@@ -107,6 +107,8 @@ buildings.BuildingNames = {
     "Miner’s Farmhouse", -- 24x24
     "Harvester’s Farmhouse", -- 24x24
     "Swept Roof Cottage", -- 16x16
+    "Sapphire Solarium", -- 28x28
+    "Winter Maiden’s Cozy House", -- 28x28
 }
 
 -- name -> numeric id, derived from BuildingNames order (id 0 = "Unknown")
