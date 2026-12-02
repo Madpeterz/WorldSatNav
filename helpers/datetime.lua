@@ -1,6 +1,7 @@
 local api = require("api")
 local settingsModule = require("WorldSatNav/core/settings")
 local log = require("WorldSatNav/helpers/log")
+local digits = require("WorldSatNav/helpers/digits")
 
 local datetime = {}
 
@@ -9,10 +10,11 @@ local datetime = {}
 -- converted at the edge by ParseDateTimeToUnixtime / FormatTimestampToDateTime.
 --
 -- This engine's Lua numbers round like a 32-bit float (~24-bit mantissa), so a unix
--- time (~1.8e9) can only be held in steps of 128s. To keep that from compounding, all
--- date math here is done on small numbers (day counts, seconds within a day, offsets
--- from a base day) and a unix-sized value is built once, at the very end. Compare
--- times with SecondsUntil, which subtracts before the precision is lost.
+-- time (~1.8e9) can only be held in steps of 128s. So stored times are "time text":
+-- unix seconds as a digit string (ToTimeText). Shift one with TimeTextAdd, compare two
+-- with TimeTextDiff, and compare one with now using SecondsUntil; none of those ever
+-- turn the whole time into a number. Calendar math works on small numbers (day counts,
+-- seconds within a day) and is turned back into text with daySecondToText.
 
 local SECONDS_PER_DAY = 86400
 -- Anything at or above this is assumed to be milliseconds (1e11 s is the year 5138).
@@ -100,14 +102,51 @@ function datetime.NormalizeUnixTime(value)
     return math.floor(seconds)
 end
 
+-- Time text: whole unix seconds as a digit string, or nil when `value` is not a usable
+-- timestamp. A digit string is kept digit for digit (a millisecond one, 12+ digits,
+-- drops its last three); a number goes through NormalizeUnixTime, so one that was
+-- already rounded by the engine stays rounded.
+function datetime.ToTimeText(value)
+    if type(value) == "string" then
+        local body = value:match("^%s*(%d+)%.?0*%s*$")
+        if body == nil then
+            -- Not plain digits (e.g. "1.79e+009"): fall back to the number path.
+            return digits.FromNumber(datetime.NormalizeUnixTime(value))
+        end
+        body = digits.Normalize(body)
+        -- Same cut-off as MILLISECOND_THRESHOLD (1e11 has 12 digits).
+        if #body >= 12 then
+            body = body:sub(1, -4)
+        end
+        return body
+    end
+    return digits.FromNumber(datetime.NormalizeUnixTime(value))
+end
+
 -- Whole unix seconds as a digit string, or nil. api.File:Write formats numbers with
 -- %g (e.g. 1.79299e+009), which drops digits, so timestamps are written as strings.
 function datetime.SerializeUnixTime(value)
-    local seconds = datetime.NormalizeUnixTime(value)
-    if seconds == nil then
+    return datetime.ToTimeText(value)
+end
+
+-- Time text `seconds` after `timestamp` (number or text), or nil. Exact for any
+-- whole `seconds` up to about 194 days either way.
+function datetime.TimeTextAdd(timestamp, seconds)
+    local text = datetime.ToTimeText(timestamp)
+    if text == nil then
         return nil
     end
-    return string.format("%.0f", seconds)
+    return digits.AddInt(text, seconds)
+end
+
+-- a - b in seconds for two timestamps (number or text), or nil. Exact for gaps up to
+-- about 194 days.
+function datetime.TimeTextDiff(a, b)
+    local aText, bText = datetime.ToTimeText(a), datetime.ToTimeText(b)
+    if aText == nil or bText == nil then
+        return nil
+    end
+    return digits.Difference(aText, bText)
 end
 
 -- GetLocalTime as exact unix-seconds text, or nil. The engine hands GetLocalTime over
@@ -184,8 +223,20 @@ end
 
 -- Seconds from now until `timestamp` (negative once it has passed), or nil without a
 -- usable clock. Prefer this over comparing against GetCurrentTimestamp: the
--- subtraction happens before the 128s rounding of unix-sized values.
+-- subtraction happens before the 128s rounding of unix-sized values. Time text is
+-- compared digit-wise with the game clock's exact digits, so it is exact to the second.
 function datetime.SecondsUntil(timestamp)
+    if type(timestamp) == "string" then
+        local targetText = datetime.ToTimeText(timestamp)
+        if targetText == nil then
+            return nil
+        end
+        local nowText = datetime.GetCurrentTimestampText()
+        if nowText == nil then
+            return nil
+        end
+        return digits.Difference(targetText, nowText)
+    end
     local target = tonumber(timestamp)
     if target == nil then
         return nil
@@ -297,6 +348,11 @@ end
 
 -- Inverse of the day part of dateTimeToDaySecond: year, month, day.
 local function daysToDate(totalDays)
+    totalDays = tonumber(totalDays)
+    -- NaN/inf would never leave the year loops below (that would freeze the client).
+    if totalDays == nil or totalDays ~= totalDays or math.abs(totalDays) > 3650000 then
+        return nil, nil, nil
+    end
     local days = math.floor(totalDays)
     local year = 1970
     while days < 0 do
@@ -322,8 +378,22 @@ end
 
 -- Moves whole days out of (or into) `second` so it ends up in [0, 86400).
 local function normalizeDaySecond(days, second)
+    if days == nil or second == nil then
+        return nil, nil
+    end
     local dayShift = math.floor(second / SECONDS_PER_DAY)
     return days + dayShift, second - (dayShift * SECONDS_PER_DAY)
+end
+
+-- Time text for (whole days since 1970-01-01, second within the day), built digit-wise
+-- so it is exact. nil before 1970.
+local function daySecondToText(days, second)
+    days, second = normalizeDaySecond(days, second)
+    if days == nil or days < 0 then
+        return nil
+    end
+    local dayText = digits.MulSmall(digits.FromNumber(days), SECONDS_PER_DAY)
+    return digits.Add(dayText, digits.FromNumber(math.floor(second)))
 end
 
 -- (days, secondOfDay) in UTC for unix seconds given as a number or a digit string. A
@@ -338,6 +408,10 @@ local function utcDaySecond(timestamp)
             remainder = remainder % SECONDS_PER_DAY
         end
         return days, remainder
+    end
+    timestamp = tonumber(timestamp)
+    if timestamp == nil or timestamp ~= timestamp then
+        return nil, nil
     end
     local days = math.floor(timestamp / SECONDS_PER_DAY)
     return days, math.floor(timestamp - (days * SECONDS_PER_DAY))
@@ -383,7 +457,11 @@ local function timeZoneOffset(zone, utcDays, utcSecond)
     if rule == nil then
         return zone.offset
     end
-    local startDay, startSecond, endDay, endSecond = rule(daysToDate(utcDays), zone.offset)
+    local year = daysToDate(utcDays)
+    if year == nil then
+        return zone.offset
+    end
+    local startDay, startSecond, endDay, endSecond = rule(year, zone.offset)
     local afterStart = not isBefore(utcDays, utcSecond, startDay, startSecond)
     local beforeEnd = isBefore(utcDays, utcSecond, endDay, endSecond)
     local inDst
@@ -512,11 +590,17 @@ end
 -- come from the same (possibly rounded) number, so their difference stays exact.
 local function userClockOffset(timestamp)
     local utcDays, utcSecond = utcDaySecond(timestamp)
+    if utcDays == nil then
+        return 0
+    end
     local zone = selectedTimeZone()
     if zone ~= nil then
         return timeZoneOffset(zone, utcDays, utcSecond)
     end
     local gameDays, gameSecond = gameDaySecond(timestamp)
+    if gameDays == nil then
+        return 0
+    end
     local gameOffset = ((gameDays - utcDays) * SECONDS_PER_DAY) + (gameSecond - utcSecond)
     return gameOffset + userClockLead(timestamp, gameDays, gameSecond)
 end
@@ -524,9 +608,23 @@ end
 -- (days, secondOfDay) on the user's clock `delta` seconds after unix seconds `timestamp`
 -- (number or digit string). The delta is added on the small day/second pair.
 local function userClockDaySecondAfter(timestamp, delta)
+    delta = tonumber(delta) or 0
     local days, second = utcDaySecond(timestamp)
+    if days == nil then
+        return nil, nil
+    end
     days, second = normalizeDaySecond(days, second + delta)
-    return normalizeDaySecond(days, second + userClockOffset(tonumber(timestamp) + delta))
+    -- The offset only needs the right day and hour; for text, shift it exactly anyway.
+    local shifted
+    if type(timestamp) == "string" then
+        shifted = digits.AddInt(timestamp, delta)
+    else
+        shifted = tonumber(timestamp) and (tonumber(timestamp) + delta)
+    end
+    if shifted == nil then
+        return nil, nil
+    end
+    return normalizeDaySecond(days, second + userClockOffset(shifted))
 end
 
 local function userClockDaySecond(timestamp)
@@ -539,38 +637,44 @@ local function userClockParts(timestamp)
         return nil
     end
     local year, month, day = daysToDate(days)
+    if year == nil then
+        return nil
+    end
     local hour = math.floor(second / 3600)
     local min = math.floor((second % 3600) / 60)
     return year, month, day, hour, min, second % 60
 end
 
--- Unix timestamp whose user-clock reading is (userDays, userSecond). Works in seconds
--- relative to today so every step is small and exact; only the final add is rounded.
--- Iterates because the user's offset depends on the answer when a clock change sits
--- between now and the target.
+-- Time text whose user-clock reading is (userDays, userSecond). The user's offset is
+-- subtracted on the small (day, second) pair and the text is built digit-wise, so the
+-- result is exact. Iterates because the offset depends on the answer when a clock
+-- change sits between now and the target.
 local function userClockToTimestamp(userDays, userSecond)
-    local now = tonumber(datetime.GetCurrentTimestamp())
-    if now == nil then
+    local nowText = datetime.GetCurrentTimestampText()
+    if nowText == nil then
         return nil, "Current time is unavailable."
     end
-    now = math.floor(now)
-    local baseDay = math.floor(now / SECONDS_PER_DAY)
-    local baseSeconds = baseDay * SECONDS_PER_DAY
-    local userRelative = ((userDays - baseDay) * SECONDS_PER_DAY) + userSecond
-
-    local relative = userRelative - userClockOffset(now)
+    local offset = userClockOffset(nowText)
+    local candidate = daySecondToText(userDays, userSecond - offset)
     for _ = 1, 4 do
-        local refined = userRelative - userClockOffset(baseSeconds + relative)
-        if refined == relative then
+        if candidate == nil then
             break
         end
-        relative = refined
+        local refined = userClockOffset(candidate)
+        if refined == offset then
+            break
+        end
+        offset = refined
+        candidate = daySecondToText(userDays, userSecond - offset)
     end
-    return baseSeconds + relative
+    if candidate == nil then
+        return nil, "Date and time could not be converted."
+    end
+    return candidate
 end
 
 function datetime.FormatTimestampToDateTime(timestamp)
-    local numericTimestamp = datetime.NormalizeUnixTime(timestamp)
+    local numericTimestamp = datetime.ToTimeText(timestamp)
     log.DevLog("FormatTimestampToDateTime called with timestamp: " .. tostring(numericTimestamp or timestamp))
     if numericTimestamp == nil then
         return "Invalid Timestamp"
@@ -585,7 +689,7 @@ end
 
 -- Short real-world (user clock) reading of a unix timestamp, e.g. "20:30 02-11", or nil.
 function datetime.FormatUserClockShort(timestamp)
-    local numericTimestamp = datetime.NormalizeUnixTime(timestamp)
+    local numericTimestamp = datetime.ToTimeText(timestamp)
     if numericTimestamp == nil then
         return nil
     end
@@ -607,6 +711,9 @@ end
 
 local function formatClock(days, second)
     local year, month, day = daysToDate(days)
+    if year == nil then
+        return nil
+    end
     return string.format("%02d:%02d %02d-%02d-%04d", math.floor(second / 3600), math.floor((second % 3600) / 60), day, month, year)
 end
 
@@ -637,6 +744,9 @@ function datetime.FormatUserDateAt(now, secondsAhead)
     end
     local days, second = userClockDaySecondAfter(input, secondsAhead)
     local year, month, day = daysToDate(days)
+    if year == nil then
+        return nil
+    end
     return string.format("%02d-%02d-%04d at %02d:%02d", day, month, year, math.floor(second / 3600), math.floor((second % 3600) / 60))
 end
 
@@ -653,6 +763,9 @@ function datetime.FormatUserClockShortAt(now, secondsAhead)
         return nil
     end
     local _, month, day = daysToDate(days)
+    if month == nil then
+        return nil
+    end
     return string.format("%02d:%02d %02d-%02d", math.floor(second / 3600), math.floor((second % 3600) / 60), day, month)
 end
 
@@ -688,12 +801,12 @@ function datetime.FormatSecondsRemaining(remainingSeconds)
 end
 
 function datetime.getTodayDateText()
-    local now = tonumber(datetime.GetCurrentTimestamp())
+    local now = datetime.GetCurrentTimestampText()
     if now == nil then
         log.DevLog("getTodayDateText: current time is unavailable")
         return "DD-MM-YYYY"
     end
-    local year, month, day = userClockParts(math.floor(now))
+    local year, month, day = userClockParts(now)
     if year == nil or month == nil or day == nil then
         log.DevLog("getTodayDateText: Unable to get date table from local time")
         return "DD-MM-YYYY"
@@ -702,7 +815,7 @@ function datetime.getTodayDateText()
     return formatTwoDigits(day) .. "-" .. formatTwoDigits(month) .. "-" .. tostring(year)
 end
 
--- Turns the date/time the user typed (their own clock) into unix seconds.
+-- Turns the date/time the user typed (their own clock) into time text (unix seconds).
 function datetime.ParseDateTimeToUnixtime(dateText, timeText)
     if type(dateText) ~= "string" or type(timeText) ~= "string" then
         return nil, "Date and time are required."
@@ -739,10 +852,6 @@ function datetime.ParseDateTimeToUnixtime(dateText, timeText)
     local timestamp, convertError = userClockToTimestamp(userDays, userSecond)
     if timestamp == nil then
         return nil, convertError
-    end
-    timestamp = datetime.NormalizeUnixTime(timestamp)
-    if timestamp == nil then
-        return nil, "Date and time could not be converted."
     end
     return timestamp
 end

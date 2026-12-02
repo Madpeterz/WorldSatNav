@@ -16,6 +16,7 @@ local files = {
     "datetime_convert",
     "datetime_format",
     "sharecode",
+    "digits",
     "coordinates",
     "geo",
     "misc",

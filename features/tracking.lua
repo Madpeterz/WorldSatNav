@@ -64,6 +64,9 @@ local function MetersBetweenSextants(a, b)
 end
 
 local function SextantFromInfo(info)
+	if type(info) ~= "table" then
+		return nil
+	end
 	local sextant = {}
 	sextant.longitude = info.longitudeDir
 	sextant.latitude = info.latitudeDir
@@ -322,7 +325,7 @@ end
 
 
 local function updateNavArrow(direction)
-	if TRACK_WINDOW == nil or TRACK_WINDOW.arrow == nil then
+	if TRACK_WINDOW == nil or TRACK_WINDOW.arrow == nil or direction == nil then
 		return
 	end
 	if direction == lastArrowDir then
@@ -430,8 +433,8 @@ function tracking.GetDistanceDisplayText()
 	-- falls back to a live distance readout.
 	if teleportPlan ~= nil and teleportPlanOriginRegion ~= nil
 		and regionNamePlayer ~= "?" and regionNamePlayer ~= teleportPlanOriginRegion then
-		helpers.DevLog("Tracking: player left origin region '" .. teleportPlanOriginRegion
-			.. "' (now '" .. regionNamePlayer .. "') - dropping teleport hint")
+		helpers.DevLog("Tracking: player left origin region '" .. tostring(teleportPlanOriginRegion)
+			.. "' (now '" .. tostring(regionNamePlayer) .. "') - dropping teleport hint")
 		teleportPlan = nil
 		teleportPlanOriginRegion = nil
 	end
@@ -462,10 +465,13 @@ function tracking.GetDistanceDisplayText()
 			local line1, line2 = TeleportHintLines(teleportPlan.name)
 			return line1, line2, true
 		end
-		return "teleport to " .. regionNameTarget, nil, true
+		return "teleport to " .. tostring(regionNameTarget or "?"), nil, true
 	end
 
-	return string.format("%.1f %s", navDistance, navDistanceScale), nil, false
+	if tonumber(navDistance) == nil then
+		return "", nil, false
+	end
+	return string.format("%.1f %s", tonumber(navDistance), tostring(navDistanceScale or "")), nil, false
 end
 
 local function updateTrackingData()
@@ -485,8 +491,11 @@ local function updateTrackingData()
 					return
 				end
 				local mapSextant = SextantFromInfo(info)
-				local _, mapRegionName = regionmap.GetRegionForSextant(mapSextant)
-				if mapRegionName == regionNameTarget then
+				local mapRegionName = nil
+				if mapSextant ~= nil then
+					_, mapRegionName = regionmap.GetRegionForSextant(mapSextant)
+				end
+				if mapRegionName ~= nil and mapRegionName == regionNameTarget then
 					hasMapsRemaining = true
 				end
 			end)
@@ -501,6 +510,10 @@ local function updateTrackingData()
 
 	if targetName == nil then
 		targetName = "undefined"
+	end
+	targetName = tostring(targetName)
+	if TRACK_WINDOW.markNameLabel == nil then
+		return -- label creation failed; nothing to draw into
 	end
 	if TRACK_WINDOW.markNameLabel:GetText() ~= targetName then
 		TRACK_WINDOW.markNameLabel:SetText(targetName)
@@ -686,7 +699,7 @@ function tracking.setTargetGoto(sextant, name, ShowMapMarker, displayName)
 	targetXMap = xMap
 	targetYMap = yMap
 	if (ShowMapMarker == true) and (settings.Get("OpenRealMap") == true) then
-		helpers.DevLog("Showing map marker for target sextant at coordinates: " .. xMap .. ", " .. yMap)
+		helpers.DevLog("Showing map marker for target sextant at coordinates: " .. tostring(xMap) .. ", " .. tostring(yMap))
 		api.Map:ToggleMapWithPortal(constants.game.portalZoneId, xMap, yMap, constants.game.portalZoomLevel)
 	end
 	tracking.RefreshNextButton()
@@ -729,6 +742,9 @@ local function RecountTrackedMaps()
 	local _, playerRegionName = regionmap.GetRegionForSextant(api.Map:GetPlayerSextants())
 	helpers.iterateTreasureMaps(function(_, _, info)
 		local mapSextant = SextantFromInfo(info)
+		if mapSextant == nil then
+			return
+		end
 		if helpers.SextantKey(mapSextant) == targetKey then
 			mapCount = mapCount + 1
 			mapGrade = info.grade
@@ -740,7 +756,7 @@ local function RecountTrackedMaps()
 	end)
 	local newDisplayName = "Map (" .. mapCount .. ")"
 	if mapGrade ~= nil then
-		newDisplayName = newDisplayName .. " [" .. mapGrade .. "]"
+		newDisplayName = newDisplayName .. " [" .. tostring(mapGrade) .. "]"
 	end
 	-- Unrelated bag changes recount to the same name; nothing to do.
 	if newDisplayName == targetName then

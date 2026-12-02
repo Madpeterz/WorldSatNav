@@ -1,6 +1,8 @@
 -- helpers/datetime.lua: display side (FormatTimestampToDateTime, FormatUserClockShort,
 -- getTodayDateText, TimeRemaining) and parse/format round trips.
 return function(t, env)
+    -- Times come back as time text (unix seconds as a digit string).
+    local function T(n) return string.format("%d", n) end
     local utc = env.utc
 
     local function load(now, opts)
@@ -183,7 +185,7 @@ return function(t, env)
             local text = datetime.FormatTimestampToDateTime(ts)
             local date, time = text:match("^(%d+%-%d+%-%d+) (%d+:%d+:%d+)$")
             t.truthy(date, "format " .. tostring(text))
-            t.eq(datetime.ParseDateTimeToUnixtime(date, time), ts, "round trip of " .. text)
+            t.eq(datetime.ParseDateTimeToUnixtime(date, time), T(ts), "round trip of " .. text)
         end
     end)
 
@@ -192,6 +194,23 @@ return function(t, env)
         local ts = utc(2026, 8, 9, 7, 6, 5)
         local text = datetime.FormatTimestampToDateTime(ts)
         t.eq(text, "2026-08-09 07:06:05")
-        t.eq(datetime.ParseDateTimeToUnixtime("2026-08-09", "07:06:05"), ts)
+        t.eq(datetime.ParseDateTimeToUnixtime("2026-08-09", "07:06:05"), T(ts))
+    end)
+
+    t.test("formatters return nil instead of looping on absurd input", function()
+        local datetime = load(utc(2026, 7, 1, 10, 0, 0))
+        local huge = string.rep("9", 400)
+        t.isnil(datetime.FormatUtcClock(huge))
+        t.isnil(datetime.FormatUserClockShort(huge))
+        t.isnil(datetime.FormatUtcClock(nil))
+        t.isnil(datetime.FormatUserClockShort(nil))
+        t.isnil(datetime.FormatUserDateAt(nil, 60))
+        t.isnil(datetime.FormatUserClockShortAt("1796225876", nil))
+    end)
+
+    t.test("FormatUserClockShort reads time text to the minute", function()
+        local datetime = load(utc(2026, 12, 2, 16, 0, 0))
+        t.eq(datetime.FormatUserClockShort(T(utc(2026, 12, 2, 16, 3, 1))), "16:03 02-12")
+        t.eq(datetime.FormatUserClockShort(T(utc(2026, 12, 2, 16, 2, 59))), "16:02 02-12")
     end)
 end

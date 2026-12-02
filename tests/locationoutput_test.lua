@@ -106,6 +106,10 @@ return function(t, env)
         t.truthy(onUpdate ~= nil, "tracking.onUpdate not found")
         t.truthy(onUpdate:find("locationoutput%.Update%(dt%)"), "tracking.onUpdate does not call locationoutput.Update(dt)")
         local main = env.readSource("main.lua")
-        t.truthy(main:find("tracking%.onUpdate%(dt%)"), "main.lua UPDATE loop does not call tracking.onUpdate(dt)")
+        -- main.lua runs each module update as a protected step from one table.
+        local steps = main:match("local updateSteps = (%b{})")
+        t.truthy(steps ~= nil, "main.lua updateSteps table not found")
+        t.truthy(steps:find("tracking%.onUpdate"), "main.lua UPDATE loop does not run tracking.onUpdate")
+        t.truthy(main:find('api%.On%("UPDATE"'), "main.lua does not register an UPDATE handler")
     end)
 end

@@ -399,8 +399,8 @@ end
 local function markGuidedVisited(key)
 	local mode = GUIDED_TYPES[guidedActiveItemType]
 	if type(mode) == "number" then
-		local now = tonumber(helpers.GetCurrentTimestamp())
-		visitedGuided[key] = now ~= nil and (now + mode * 60) or true
+		-- Time text when it comes back; `true` (hidden until reload) without a clock.
+		visitedGuided[key] = helpers.TimeTextAdd(helpers.GetCurrentTimestampText(), mode * 60) or true
 	else
 		visitedGuided[key] = true
 	end
@@ -416,11 +416,11 @@ local function isGuidedVisited(key)
 	if state == true then
 		return true
 	end
-	local now = tonumber(helpers.GetCurrentTimestamp())
-	if now == nil then
+	local secondsLeft = helpers.SecondsUntil(state)
+	if secondsLeft == nil then
 		return true -- no clock to judge expiry; keep it hidden for now
 	end
-	if now >= state then
+	if secondsLeft <= 0 then
 		visitedGuided[key] = nil
 		return false
 	end
@@ -960,13 +960,13 @@ end
 -- loop only runs over the current type's visited keys, and re-renders only when
 -- something actually expired.
 dawnsdrop.onUpdate = helpers.throttle(constants.timing.dawnsGuidedRefresh, function()
-	local now = tonumber(helpers.GetCurrentTimestamp())
-	if now == nil then
+	if helpers.GetCurrentTimestampText() == nil then
 		return
 	end
 	local expired = false
 	for key, state in pairs(visitedGuided) do
-		if state ~= true and now >= state then
+		local secondsLeft = state ~= true and helpers.SecondsUntil(state)
+		if secondsLeft and secondsLeft <= 0 then
 			visitedGuided[key] = nil
 			expired = true
 		end

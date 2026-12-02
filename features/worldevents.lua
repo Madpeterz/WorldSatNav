@@ -108,9 +108,8 @@ function worldevents.FindCordsInMessage(message)
 end
 
 local function ExpireOldEvents()
-    local currentTime = tonumber(helpers.GetCurrentTimestamp())
-    if type(currentTime) ~= "number" then
-        helpers.DevLog("WorldSatNav: Unable to expire events, local time is not numeric")
+    if helpers.GetCurrentTimestampText() == nil then
+        helpers.DevLog("WorldSatNav: Unable to expire events, local time is unavailable")
         return
     end
     local expireMinutes = tonumber(settings.Get("WorldEventsKeptFor")) or 5
@@ -118,7 +117,10 @@ local function ExpireOldEvents()
     local removeEventids = {}
     for i = #storedEvents, 1, -1 do
         local event = storedEvents[i]
-        if (currentTime - event.timestamp) > (60 * expireMinutes) then
+        -- Time text; SecondsUntil is negative once it has passed. An event without a
+        -- usable time (clock was down when it was seen) is dropped.
+        local secondsSince = event ~= nil and event.timestamp ~= nil and helpers.SecondsUntil(event.timestamp)
+        if not secondsSince or -secondsSince > (60 * expireMinutes) then
             table.insert(removeEventids, i)
         end
     end
@@ -140,13 +142,15 @@ function worldevents.RequestEventsForRender()
     local bulkRenderData = {}
 	for _, entry in pairs(storedEvents) do
         local eventInfo = triggeredEvents[entry.eventType]
-        local thisEntry = {
-        sextant = entry.sextant,
-        texture = eventInfo.icon,
-        sourceType = "Event",
-        customIconSize = 22,
-        }
-		table.insert(bulkRenderData, thisEntry)
+        if eventInfo ~= nil and entry.sextant ~= nil then
+            local thisEntry = {
+            sextant = entry.sextant,
+            texture = eventInfo.icon,
+            sourceType = "Event",
+            customIconSize = 22,
+            }
+            table.insert(bulkRenderData, thisEntry)
+        end
     end
     eventbus.TriggerEvent(eventtopics.topics.icons.BulkDrawIconsAndRedraw, bulkRenderData)
 end
@@ -192,7 +196,7 @@ function worldevents.WorldMessageProcessor(event, message, iconKey, sextants, in
 
             local locData = {
                 sextant = sx,
-                timestamp = tonumber(helpers.GetCurrentTimestamp()),
+                timestamp = helpers.GetCurrentTimestampText(), -- time text
                 eventType = eventType
             }
             helpers.DevLog("WorldSatNav: Detected event '" .. eventType .. "' in message: " .. message)

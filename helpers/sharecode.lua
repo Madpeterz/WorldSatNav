@@ -1,7 +1,10 @@
+local digits = require("WorldSatNav/helpers/digits")
+
 local sharecode = {}
 
 -- Fixed reference point so timestamps encode as a small delta instead of the full unix value.
-local EPOCH = 1700000000
+local EPOCH_TEXT = "1700000000"
+local DELTA_SPLIT = 65536
 
 local B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
@@ -28,16 +31,35 @@ local function b64encode(data)
     return table.concat(out)
 end
 
+-- Index (0-63) of one code character; nil for "" and for anything not in B64_CHARS.
+local function b64index(char)
+    if char == "" then
+        return nil
+    end
+    local position = string.find(B64_CHARS, char, 1, true)
+    if position == nil then
+        return nil
+    end
+    return position - 1
+end
+
+-- nil when `str` holds a character that cannot be in a code (a typo or a stray space).
 local function b64decode(str)
     local out = {}
     local len = #str
     local i = 1
     while i <= len do
         local s1, s2, s3, s4 = string.sub(str, i, i), string.sub(str, i + 1, i + 1), string.sub(str, i + 2, i + 2), string.sub(str, i + 3, i + 3)
-        local c1 = string.find(B64_CHARS, s1, 1, true) - 1
-        local c2 = (s2 ~= "" and string.find(B64_CHARS, s2, 1, true) or 1) - 1
-        local c3 = s3 ~= "" and (string.find(B64_CHARS, s3, 1, true) - 1) or nil
-        local c4 = s4 ~= "" and (string.find(B64_CHARS, s4, 1, true) - 1) or nil
+        local c1 = b64index(s1)
+        local c2 = b64index(s2)
+        if s2 == "" then
+            c2 = 0
+        end
+        local c3 = b64index(s3)
+        local c4 = b64index(s4)
+        if c1 == nil or c2 == nil or (s3 ~= "" and c3 == nil) or (s4 ~= "" and c4 == nil) then
+            return nil
+        end
         local n = c1 * 262144 + c2 * 4096 + (c3 or 0) * 64 + (c4 or 0)
         out[#out + 1] = string.char(math.floor(n / 65536) % 256)
         if c3 then
@@ -120,33 +142,52 @@ local function unpackGroupA(hi, lo)
     }
 end
 
+-- unixtime (digit text or a number) as time text; nil when unusable.
+local function toTimeText(unixtime)
+    if type(unixtime) == "number" then
+        return digits.FromNumber(unixtime)
+    end
+    return digits.Normalize(unixtime)
+end
+
 -- Encodes buildingId + sextant + unixtime as an opaque binary blob, with owner appended as plain text.
 -- Not human-readable, but ~25 chars shorter than a delimited text format for typical inputs.
+-- unixtime may be time text or a number; text keeps it exact (a number above 2^24 has
+-- already been rounded by the engine). Times before EPOCH encode as EPOCH.
 function sharecode.Encode(buildingId, sextant, owner, unixtime)
     local hi, lo = packGroupA(buildingId or 0, sextant or {})
-    local delta = math.floor((unixtime or EPOCH) - EPOCH)
-    local deltaHi = math.floor(delta / 65536)
-    local deltaLo = delta % 65536
+    local timeText = toTimeText(unixtime) or EPOCH_TEXT
+    local deltaText = digits.Sub(timeText, EPOCH_TEXT) or "0"
+    local deltaHiText, deltaLo = digits.DivSmall(deltaText, DELTA_SPLIT)
+    -- Two bytes hold the high half; past that (the year 2106) clamp rather than wrap.
+    local deltaHi = math.min(tonumber(deltaHiText) or 0, DELTA_SPLIT - 1)
+    deltaLo = deltaLo or 0
     local blob = intToBytes(hi, 3) .. intToBytes(lo, 3) .. intToBytes(deltaHi, 2) .. intToBytes(deltaLo, 2)
     return b64encode(blob) .. "|" .. tostring(owner or "")
 end
 
--- Reverses sharecode.Encode. Returns buildingId, sextant (table), owner, unixtime.
+-- Reverses sharecode.Encode. Returns buildingId, sextant (table), owner, unixtime (time
+-- text: unix seconds as a digit string). nil for anything that is not a code.
 function sharecode.Decode(code)
+    if type(code) ~= "string" then
+        return nil
+    end
     local blobPart, owner = string.match(code, "^(.-)|(.*)$")
     if blobPart == nil then
         return nil
     end
     local blob = b64decode(blobPart)
+    if blob == nil or #blob < 10 then
+        return nil
+    end
     local hi = bytesToInt(string.sub(blob, 1, 3))
     local lo = bytesToInt(string.sub(blob, 4, 6))
     local buildingId, sextant = unpackGroupA(hi, lo)
     local deltaHi = bytesToInt(string.sub(blob, 7, 8))
     local deltaLo = bytesToInt(string.sub(blob, 9, 10))
-    -- EPOCH and 65536 are both multiples of 128, so EPOCH + deltaHi*65536 is exact; adding
-    -- deltaLo last means the value is rounded once. A unix time still cannot be held
-    -- finer than 128s here, so an imported time may differ from the sender's by up to 64s.
-    local unixtime = (EPOCH + deltaHi * 65536) + deltaLo
+    -- Built digit-wise: as a number the engine would round it to 128s steps.
+    local deltaText = digits.Add(digits.MulSmall(digits.FromNumber(deltaHi), DELTA_SPLIT), digits.FromNumber(deltaLo))
+    local unixtime = digits.Add(EPOCH_TEXT, deltaText)
     return buildingId, sextant, owner, unixtime
 end
 

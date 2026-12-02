@@ -25,7 +25,7 @@ local settings = require("WorldSatNav/core/settings")
 local WorldSatNav = {
 	name = "WorldSatNav",
 	author = "Madpeter",
-	version = "1.6.5",
+	version = "1.6.6",
 	desc = "Im still not sure where to go"
 }
 
@@ -58,22 +58,37 @@ local function OnLoad()
 	-- fire up everything else first then the main UI drawing system
 	maprendering.OnLoad()
 	-- Register update loop
-	api.On("UPDATE", function(dt)
-		-- Pump queued events first so chained events are not starved behind update work.
-		eventbus.ProcessDeferredEvents()
-		helpers.AdvanceCurrentTimestamp(dt)
-		maprendering.OnUpdate(dt)
-		tracking.onUpdate(dt)
-		radar.onUpdate(dt)
-		gps.onUpdate(dt)
-		demos.onUpdate(dt)
-		timers.onUpdate(dt)
-		alertwindow.onUpdate(dt)
-		treasuremaps.onUpdate(dt)
-		events.onUpdate(dt)
-		dawnsdrop.onUpdate(dt)
+	-- Each step runs protected: an error thrown every frame would otherwise abort the
+	-- rest of the frame's updates and repeat ~60 times a second. Each failing step is
+	-- logged once.
+	local reportedUpdateErrors = {}
+	local function safeStep(name, fn, dt)
+		local ok, err = pcall(fn, dt)
+		if not ok and not reportedUpdateErrors[name] then
+			reportedUpdateErrors[name] = true
+			api.Log:Info("WorldSatNav: " .. name .. " update failed: " .. tostring(err))
+		end
+	end
+	local updateSteps = {
+		{ "events pump", function() eventbus.ProcessDeferredEvents() end },
+		{ "clock", helpers.AdvanceCurrentTimestamp },
+		{ "maprendering", maprendering.OnUpdate },
+		{ "tracking", tracking.onUpdate },
+		{ "radar", radar.onUpdate },
+		{ "gps", gps.onUpdate },
+		{ "demos", demos.onUpdate },
+		{ "timers", timers.onUpdate },
+		{ "alertwindow", alertwindow.onUpdate },
+		{ "treasuremaps", treasuremaps.onUpdate },
+		{ "events", events.onUpdate },
+		{ "dawnsdrop", dawnsdrop.onUpdate },
 		-- Pump again for events queued by module updates in this same frame.
-		eventbus.ProcessDeferredEvents()
+		{ "events pump", function() eventbus.ProcessDeferredEvents() end },
+	}
+	api.On("UPDATE", function(dt)
+		for i = 1, #updateSteps do
+			safeStep(updateSteps[i][1], updateSteps[i][2], dt)
+		end
 	end)
 	-- attach events
 	function WorldSatNav:EventListener(event, ...)

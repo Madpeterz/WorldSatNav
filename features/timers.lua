@@ -126,6 +126,9 @@ function timers.LoadTimers()
 	end
 	local loaded = 0
 	for _, row in pairs(rows) do
+		if type(row) ~= "table" then
+			row = {}
+		end
 		local id = tonumber(row.id)
 		local sextant = coordinates.NormalizeSextant(row.location)
 		local deadline = countdown.DeserializeDeadline(row.anchor, row.offset)
@@ -464,7 +467,7 @@ local function ListRemoveClicked(row)
 		return
 	end
 	timers.RemoveTimer(timer.id)
-	Info("Timer '" .. timer.name .. "' deleted.")
+	Info("Timer '" .. tostring(timer.name) .. "' deleted.")
 	timers.RedrawList(true)
 end
 

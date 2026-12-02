@@ -527,6 +527,24 @@ end
 --   labelText      : label shown above the input (optional, nil = no label)
 --   onTextChanged  : callback(text) fired when text changes (optional)
 -- Returns the editBox widget (editBox.label is set if a label was created)
+-- Every edit box createTextInput made, for ClearAllInputFocus.
+local allTextInputs = {}
+
+-- Wraps a window's Show once so hiding it first drops focus from all edit boxes.
+local function guardParentShow(parent)
+    if parent == nil or parent.__inputFocusGuard or type(parent.Show) ~= "function" then
+        return
+    end
+    parent.__inputFocusGuard = true
+    local originalShow = parent.Show
+    function parent:Show(visible)
+        if not visible then
+            widgets.ClearAllInputFocus()
+        end
+        return originalShow(self, visible)
+    end
+end
+
 function widgets.createTextInput(id, parent, offsetX, offsetY, width, height, placeholder, maxLength, labelText, onTextChanged, transparent, fontcolor)
     width     = width     or 200
     height    = height    or 26
@@ -551,6 +569,10 @@ function widgets.createTextInput(id, parent, offsetX, offsetY, width, height, pl
     local textLeftInset = math.floor(6 * uiScale)
 
     local editBox = W_CTRL.CreateEdit(id .. "_edit", parent)
+    if editBox == nil then
+        log.DevLog("Failed to create edit box with id: " .. tostring(id))
+        return nil
+    end
     ApplyTextColor(editBox, fontcolor)
     editBox:SetExtent(scaledWidth, scaledHeight)
     editBox:RemoveAllAnchors()
@@ -587,7 +609,9 @@ function widgets.createTextInput(id, parent, offsetX, offsetY, width, height, pl
 
     -- Hiding an edit box that still has keyboard focus can hang the client (seen when
     -- the demo form hid the time box the player had just typed in), so always drop
-    -- focus first.
+    -- focus first. Hiding a window that holds the box hides it too without going
+    -- through this, so the box is also registered for ClearAllInputFocus and its
+    -- direct parent's Show is guarded the same way.
     local originalShow = editBox.Show
     function editBox:Show(visible)
         if not visible then
@@ -595,6 +619,8 @@ function widgets.createTextInput(id, parent, offsetX, offsetY, width, height, pl
         end
         return originalShow(self, visible)
     end
+    table.insert(allTextInputs, editBox)
+    guardParentShow(parent)
 
     editBox.label = labelWidget
     return editBox
@@ -603,7 +629,15 @@ end
 -- Drops keyboard focus from an edit box (nil is ignored).
 function widgets.ClearInputFocus(box)
     if box ~= nil and box.ClearFocus ~= nil then
-        box:ClearFocus()
+        pcall(box.ClearFocus, box)
+    end
+end
+
+-- Drops keyboard focus from every edit box made by createTextInput. Call it before
+-- hiding any window that may hold one (directly or further down).
+function widgets.ClearAllInputFocus()
+    for _, box in ipairs(allTextInputs) do
+        widgets.ClearInputFocus(box)
     end
 end
 
@@ -770,7 +804,12 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
                         button:AddAnchor("TOPLEFT", listTable.parent, currentX, currentY+10)
                         if localcolConfig.OnClickCallback ~= nil then
                             function button:OnClick()
-                                localcolConfig.OnClickCallback(rowindex, columnIndex)
+                                -- Click handlers are not protected like event-bus watchers;
+                                -- keep a bad row from erroring out of the UI callback.
+                                local ok, err = pcall(localcolConfig.OnClickCallback, rowindex, columnIndex)
+                                if not ok then
+                                    log.DevLog("List row click failed: " .. tostring(err))
+                                end
                             end
                             button:SetHandler("OnClick", button.OnClick)
                         end

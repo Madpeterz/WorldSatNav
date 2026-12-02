@@ -18,14 +18,24 @@ local demoControlsListMenubutton = nil
 local demoImportButton = nil
 local demoListAddButton = nil -- list page only; ignores showDemoCreatePlus
 local TableListControlForDemos = nil
+local DEMO_LIST_PAGE_SIZE = 8
 
--- Demo times are unix seconds everywhere: in memory, in demos.dat, and in share codes.
+-- Demo times are time text (unix seconds as a digit string) everywhere: in memory, in
+-- demos.dat, and in share codes. As numbers the engine would round them to 128s steps.
 local function normalizeTimestamp(value)
-    return helpers.NormalizeUnixTime(value)
+    return helpers.ToTimeText(value)
 end
 
 local function serializeTimestamp(value)
-    return helpers.SerializeUnixTime(value)
+    return helpers.ToTimeText(value)
+end
+
+-- Expiry time text for a demo starting at `startAt` (time text), or nil.
+local function expireTimeFor(startAt)
+	if startAt == nil then
+		return nil
+	end
+	return helpers.TimeTextAdd(startAt, constants.timing.demoExpireTime + 30)
 end
 
 function demos.ShowDemoWindow()
@@ -77,6 +87,9 @@ local function updateDemoClockLabels()
 	if demoWindow == nil or demoWindow.demo == nil or demoWindow.demo.utcClockLabel == nil then
 		return
 	end
+	if demoWindow.demo.userClockLabel == nil then
+		return
+	end
 	local nowText = helpers.GetCurrentTimestampText()
 	demoWindow.demo.utcClockLabel:SetText("UTC: " .. (helpers.FormatUtcClock(nowText) or "Unknown"))
 	demoWindow.demo.userClockLabel:SetText("Your time: " .. (helpers.FormatUserClock(nowText) or "Unknown"))
@@ -97,6 +110,10 @@ function demos.DemosWindowDisplay(mode)
 	end
 	eventbus.TriggerEvent(eventtopics.topics.UI.EmptyUI)
 	helpers.DevLog("Setting up demo add window for display")
+	if demoWindow.demo.ownernameInput == nil or demoWindow.demo.dateinput == nil or demoWindow.demo.timeinput == nil then
+		helpers.DevLog("Demo window inputs not created")
+		return
+	end
 	demoWindow.demo.ownernameInput.text = ""
 	if demoWindow.demo.buildingnameInput ~= nil then
 		helpers.SelectComboBoxByText(demoWindow.demo.buildingnameInput, "Unknown")
@@ -251,6 +268,11 @@ local function DEMO_EXPIRE()
 	for _, sextantKey in pairs(expiredDemos) do
 		demosData[sextantKey] = nil
 	end
+	-- An open list would otherwise keep showing rows (and buttons) for demos that
+	-- are gone.
+	if TableListControlForDemos ~= nil and TableListControlForDemos.IsVisible() then
+		demos.RedrawDemosList(true)
+	end
 end
 
 local function DEMO_TRIGGER_ALERT()
@@ -295,27 +317,30 @@ local function DEMO_TRIGGER_ALERT()
 end
 
 local function loadDemosData()
-	local demosDataFromFile = api.File:Read(demosFilePath)
-	if demosDataFromFile == nil then
+	local ok, demosDataFromFile = pcall(function() return api.File:Read(demosFilePath) end)
+	if not ok or type(demosDataFromFile) ~= "table" then
 		helpers.DevLog("No demos data file found")
 		return
 	end
 	local newDemoscount = 0
 	for _, demo in pairs(demosDataFromFile) do
-		local normalizedLocation = coordinates.NormalizeSextant(demo.location)
-		local sextentKey = helpers.SextantKey(normalizedLocation)
-		local startAt = normalizeTimestamp(demo.startat)
-		local isNew = demosData[sextentKey] == nil
-		demosData[sextentKey] = {
-			sextent = normalizedLocation,
-			ownername = demo.ownername,
-			buildingname = demo.buildingname,
-			startat = startAt,
-			expiretime = startAt and (startAt + constants.timing.demoExpireTime + 30) or nil,
-			alertTriggered = false,
-		}
-		if isNew then
-			newDemoscount = newDemoscount + 1
+		local normalizedLocation = type(demo) == "table" and coordinates.NormalizeSextant(demo.location) or nil
+		if type(normalizedLocation) == "table" then
+			local sextentKey = helpers.SextantKey(normalizedLocation)
+			local startAt = normalizeTimestamp(demo.startat)
+			local existing = demosData[sextentKey]
+			demosData[sextentKey] = {
+				sextent = normalizedLocation,
+				ownername = demo.ownername,
+				buildingname = demo.buildingname,
+				startat = startAt,
+				expiretime = expireTimeFor(startAt),
+				-- Keep a fired alert fired: reloading must not alert for the same demo twice.
+				alertTriggered = existing ~= nil and existing.startat == startAt and existing.alertTriggered == true,
+			}
+			if existing == nil then
+				newDemoscount = newDemoscount + 1
+			end
 		end
 	end
 	helpers.DevLog("Loaded " .. newDemoscount .. " demos from file new total count: " .. #demosData)
@@ -492,7 +517,7 @@ function demos.CreateDemo(ownername, buildingname, dateText, timeText, timestamp
         demoTimestamp = helpers.ParseDateTimeToUnixtime(dateText, timeText)
     end
     demoTimestamp = normalizeTimestamp(demoTimestamp)
-    if type(demoTimestamp) ~= "number" then
+    if demoTimestamp == nil then
         api.Log:Info("WorldSatNav: Unable to create demo because the date/time could not be converted.")
         return false
     end
@@ -501,7 +526,7 @@ function demos.CreateDemo(ownername, buildingname, dateText, timeText, timestamp
 		ownername = ownername,
 		buildingname = buildingname,
 		startat = demoTimestamp,
-		expiretime = demoTimestamp and (demoTimestamp + constants.timing.demoExpireTime + 30) or nil,
+		expiretime = expireTimeFor(demoTimestamp),
 		alertTriggered = false,
     }
 	local sextantKey = helpers.SextantKey(playerSextants)
@@ -510,7 +535,7 @@ function demos.CreateDemo(ownername, buildingname, dateText, timeText, timestamp
 		api.Log:Info("WorldSatNav: Failed to save demo data to file after creating a new demo.")
 		return false
 	end
-    helpers.DevLog(string.format("Created demo '%s' for '%s' at %d", tostring(buildingname), tostring(ownername), demoTimestamp))
+    helpers.DevLog(string.format("Created demo '%s' for '%s' at %s", tostring(buildingname), tostring(ownername), tostring(demoTimestamp)))
     return true
 end
 
@@ -521,7 +546,7 @@ local function ImportDemoFromShareCode(rawText)
 		return
 	end
 	local buildingId, sextant, owner, unixtime = helpers.Decode(text)
-	unixtime = normalizeTimestamp(unixtime)
+	unixtime = unixtime and normalizeTimestamp(unixtime)
 	if buildingId == nil or type(sextant) ~= "table" then
 		api.Log:Info("WorldSatNav: Import aborted - sharecode could not be decoded")
 		return
@@ -545,7 +570,7 @@ local function ImportDemoFromShareCode(rawText)
 		ownername = ownername,
 		buildingname = buildingname,
 		startat = unixtime,
-		expiretime = unixtime + constants.timing.demoExpireTime + 30,
+		expiretime = expireTimeFor(unixtime),
 		alertTriggered = false,
 	}
 	demosData[helpers.SextantKey(sextant)] = newDemo
@@ -565,6 +590,10 @@ end
 function demos.CreateDemoClicked()
 	if demoWindow == nil then 
 		helpers.DevLog("Demo window not initialized yet")
+		return
+	end
+	if demoWindow.demo == nil or demoWindow.demo.ownernameInput == nil or demoWindow.demo.dateinput == nil or demoWindow.demo.timeinput == nil then
+		helpers.DevLog("Demo window inputs not created")
 		return
 	end
 	helpers.DevLog("Creating demo with input data")
@@ -660,6 +689,7 @@ function demos.ListMenuGotoClicked(row,col)
 	local demo = getDemoByRow(row)
 	if demo == nil then
 		helpers.DevLog("Could not find demo for row: " .. tostring(row))
+		api.Log:Info("WorldSatNav: That demo has expired or was removed.")
 		return
 	end
 	eventbus.TriggerEvent(eventtopics.topics.UI.requestUIMode, "demos")
@@ -672,6 +702,7 @@ function demos.ListMenuExportClicked(row,col)
 	local demo = getDemoByRow(row)
 	if demo == nil then
 		helpers.DevLog("Could not find demo for row: " .. tostring(row))
+		api.Log:Info("WorldSatNav: That demo has expired or was removed.")
 		return
 	end
 	local buildingId = helpers.GetBuildingId(demo.buildingname) or 0
@@ -688,16 +719,19 @@ function demos.ListMenuRemoveClicked(row,col)
 	local demo = getDemoByRow(row)
 	if demo == nil then
 		helpers.DevLog("Could not find demo for row: " .. tostring(row))
+		api.Log:Info("WorldSatNav: That demo has expired or was removed.")
 		return
 	end
 	TableListControlForDemos.Show(false)
 	demosData[helpers.SextantKey(demo.sextent)] = nil
 	SaveDemosFile()
 	helpers.DevLog("Removed demo at sextant: " .. tostring(demo.sextent))
-	demos.RedrawDemosList()
+	demos.RedrawDemosList(true)
 end
 
-function demos.RedrawDemosList()
+-- keepPage: stay on the current page (clamped to the new last page) instead of
+-- jumping back to the first.
+function demos.RedrawDemosList(keepPage)
 	if TableListControlForDemos == nil then
 		helpers.DevLog("TableListControlForDemos is nil, cannot redraw demo list UI")
 		return
@@ -716,7 +750,12 @@ function demos.RedrawDemosList()
 			if right.entry.startat == nil then
 				return true
 			end
-			return left.entry.startat < right.entry.startat
+			local diff = helpers.TimeTextDiff(left.entry.startat, right.entry.startat)
+			if diff == nil or diff == 0 then
+				-- Tie-break on the key: table.sort needs a strict order.
+				return left.key < right.key
+			end
+			return diff < 0
 		end)
 	else
 		for sextantKey, demosDataEntry in pairs(demosData) do
@@ -745,8 +784,13 @@ function demos.RedrawDemosList()
 		table.insert(rowData, thisRow)
 		table.insert(rowKeys, sextantKey)
 	end
+	local page = 0
+	if keepPage then
+		local lastPage = math.max(0, math.ceil(#rowData / DEMO_LIST_PAGE_SIZE) - 1)
+		page = math.min(TableListControlForDemos._PageNumber or 0, lastPage)
+	end
 	TableListControlForDemos.rowKeys = rowKeys
-	TableListControlForDemos.SetPageControl(0,8)
+	TableListControlForDemos.SetPageControl(page, DEMO_LIST_PAGE_SIZE)
 	TableListControlForDemos.Update(rowData)
 	helpers.DevLog("WorldSatNav: Demo list UI SetData attempted")
 end
