@@ -30,7 +30,7 @@ function Coordinates.NormalizeSextant(sextant, target)
 	return normalized
 end
 
--- Linear map constants for zoom-3.png (the full-size texture). Calibration
+-- Linear map constants for ns-zoom-3.png (the full-size texture). Calibration
 -- anchors and the region shapes are both stored in this texture's pixel space.
 -- Zero point nudged by the median anchor residual (+1.2, +2.2 px over 42
 -- anchors): leave-one-out error away from anchors drops from 5.0 to 3.3 px.
@@ -41,13 +41,13 @@ Coordinates.BASE_RENDER = { zeroPointX = 2514.2, zeroPointY = 993.2, XCordScale 
 -- Calibration anchors
 -- ---------------------------------------------------------------------------
 -- The linear formula (zeroPoint + degrees * scale) drifts in places. An anchor
--- pairs a known in-game sextant with the zoom-3.png pixel it really sits at; the
+-- pairs a known in-game sextant with the ns-zoom-3.png pixel it really sits at; the
 -- difference from the formula is that anchor's residual. Conversions add a
 -- blend of nearby residuals (inverse-distance weighted, fading to zero at
 -- ANCHOR_RADIUS), so the result is exact at each anchor, smooth between them,
 -- and unchanged anywhere no anchor is in range.
 
--- Degrees; how far an anchor's correction reaches (~400px on zoom-3.png).
+-- Degrees; how far an anchor's correction reaches (~400px on ns-zoom-3.png).
 Coordinates.ANCHOR_RADIUS = 3.5
 local ANCHOR_EXACT_DISTANCE = 1e-6 -- closer than this counts as standing on the anchor
 local INVERSE_ITERATIONS = 6
@@ -97,7 +97,7 @@ end
 
 --- Replace the calibration anchors.
 -- @param anchors array of { px = number, py = number, sextant = table } where
---   px/py are pixels on zoom-3.png; entries with a bad sextant or pixel are skipped.
+--   px/py are pixels on ns-zoom-3.png; entries with a bad sextant or pixel are skipped.
 -- @return number how many anchors were accepted
 function Coordinates.SetAnchors(anchors)
 	anchorCells = {}
@@ -134,7 +134,7 @@ function Coordinates.GetAnchorCount()
 	return anchorCount
 end
 
---- Pixel correction (in zoom-3.png pixels) for a position given in signed degrees.
+--- Pixel correction (in ns-zoom-3.png pixels) for a position given in signed degrees.
 -- @return number, number dx, dy (0, 0 when no anchor is in range)
 function Coordinates.AnchorCorrection(longValue, latValue)
 	if anchorCount == 0 then
@@ -214,7 +214,7 @@ function Coordinates.MapCoordinatesToValues(x, y, renderSettings)
 	return longValue, latValue
 end
 
---- Pixel on any zoom level's texture to the matching zoom-3.png pixel, through
+--- Pixel on any zoom level's texture to the matching ns-zoom-3.png pixel, through
 -- the two levels' linear constants (no anchor correction). An anchor captured
 -- this way lands back on the clicked pixel at the zoom it was clicked on.
 function Coordinates.ToBasePixels(x, y, renderSettings)

@@ -1,5 +1,5 @@
 -- WorldSatNav map calibration
--- Loads the anchor points (known sextant -> true zoom-3.png pixel) that
+-- Loads the anchor points (known sextant -> true ns-zoom-3.png pixel) that
 -- core/coordinates uses to correct the linear map formula, and provides the
 -- DEV_MODE capture tool: stand somewhere, click where you really are on the map,
 -- and that pair is saved as an anchor.
@@ -22,7 +22,7 @@ local BUTTON_LABEL_OFF = "Calibrate"
 local BUTTON_LABEL_ON = "Done"
 
 -- { { px = number, py = number, sextant = { longitude, deg_long, ... } }, ... }
--- px/py are zoom-3.png pixels, rounded to 0.1 (api.File:Write keeps 6
+-- px/py are ns-zoom-3.png pixels, rounded to 0.1 (api.File:Write keeps 6
 -- significant digits, so 4047.3 survives).
 local anchors = {}
 local active = false
@@ -127,7 +127,7 @@ local function SetActive(enabled, redraw)
 	end
 end
 
--- px, py: the clicked spot as zoom-3.png pixels.
+-- px, py: the clicked spot as ns-zoom-3.png pixels.
 local function OnCalibrationClick(px, py)
 	if not active or px == nil or py == nil then
 		return
@@ -150,7 +150,7 @@ local function OnCalibrationClick(px, py)
 	end
 	SaveAnchors()
 
-	-- How far the plain formula is from the clicked spot, in zoom-3.png pixels.
+	-- How far the plain formula is from the clicked spot, in ns-zoom-3.png pixels.
 	local base = coordinates.BASE_RENDER
 	local longValue, latValue = coordinates.SextantToValues(playerSextant)
 	local offX = px - (base.zeroPointX + (longValue * base.XCordScale))

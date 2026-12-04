@@ -1561,7 +1561,7 @@ end
 
 function regionmap.GetRegionForSextant(sextant)
   if sextant == nil then return "?", "?" end
-  -- Region shapes are traced on zoom-3.png, so use its (anchor-corrected) pixels.
+  -- Region shapes are traced on ns-zoom-3.png, so use its (anchor-corrected) pixels.
   local x, y = coordinates.SextantToMapCoordinates(sextant, coordinates.BASE_RENDER)
   if x == nil or y == nil then return "?", "?" end
   local regionnameRaw = getShapeAt(x, y)

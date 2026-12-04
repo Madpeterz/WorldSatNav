@@ -22,17 +22,13 @@ local dawnsMapMode = "Select"
 -- anchors and icon clicks are routed to the calibration tool.
 local calibrating = false
 
--- zoom-0/1/2.png are exact 1/8, 1/4 and 1/2 downscales of zoom-3.png with its
--- leftmost 25px dropped (measured by registering the images against each
--- other). Deriving their constants from zoom-3 keeps every level in agreement,
--- so calibration anchors (stored in zoom-3 pixels) land on the same spot at
--- every zoom instead of drifting by up to ~8 zoom-3 pixels.
+
 local BASE = coordinates.BASE_RENDER
 local ZOOM3_EXTRA_LEFT = 25
 local function DownscaledLevel(level, texture, width, height, zoomfactor, divisor)
 	return {
 		level = level, texture = texture, width = width, height = height, zoomfactor = zoomfactor,
-		-- divisor 1 is zoom-3.png itself, which keeps its extra left strip.
+		-- Only the downscaled levels (divisor > 1) drop the left strip.
 		zeroPointX = (BASE.zeroPointX - (divisor > 1 and ZOOM3_EXTRA_LEFT or 0)) / divisor,
 		zeroPointY = BASE.zeroPointY / divisor,
 		XCordScale = BASE.XCordScale / divisor,
@@ -41,15 +37,15 @@ local function DownscaledLevel(level, texture, width, height, zoomfactor, diviso
 end
 
 local mapLevels = {
-	DownscaledLevel(0, "zoom-0.png", 473, 507, 0, 8),
-	DownscaledLevel(1, "zoom-1.png", 948, 1017, 2, 4),
-	DownscaledLevel(2, "zoom-2.png", 1897, 2023, 4, 2),
-	DownscaledLevel(3, "zoom-3.png", 3819, 4047, 8, 1),
-	-- Virtual level: no dedicated texture. Reuses zoom-3.png but halves the view
-	-- crop (zoomfactor 17 -> viewWidth 3819/18 = 212, exactly half of level 3's
-	-- 424), so it renders as a 2x upscale of level 3. zeroPoint/CordScale must
-	-- match level 3 since the underlying texture pixels are the same.
-	DownscaledLevel(4, "zoom-3.png", 3819, 4047, 17, 1),
+	DownscaledLevel(0, "ns-zoom-0.png", 473, 507, 0, 8),
+	DownscaledLevel(1, "ns-zoom-1.png", 948, 1017, 2, 4),
+	DownscaledLevel(2, "ns-zoom-2.png", 1897, 2023, 4, 2),
+	DownscaledLevel(3, "ns-zoom-3.png", 3819, 4047, 8, 1),
+	-- ns-zoom-4.png is 5092x5429, exactly 4/3 of ns-zoom-3 (divisor 0.75).
+	-- Height 5396 = 4/3 * 4047 to match level 3's logical extent. zoomfactor
+	-- 11 -> viewWidth 5092/12 = 424 px, the same view width as level 3, so
+	-- both show their texture 1:1 and level 4 is 1.33x closer.
+	DownscaledLevel(4, "ns-zoom-4.png", 5092, 5396, 11, 0.75),
 }
 
 -- Module state
