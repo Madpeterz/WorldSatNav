@@ -30,6 +30,30 @@ return function(t, env)
         t.eq(userdata.Read("timers.dat")[1].name, "Farm", "still there on the next load")
     end)
 
+    t.test("moving an old file works without next (missing from the game sandbox)", function()
+        local userdata, api = load()
+        api._files[OLD] = { { name = "Farm" } }
+        local savedNext = next
+        next = nil
+        local ok, rows = pcall(userdata.Read, "timers.dat")
+        next = savedNext
+        t.truthy(ok, tostring(rows))
+        t.eq(rows[1].name, "Farm")
+        t.eq(api._files[NEW][1].name, "Farm")
+    end)
+
+    t.test("a failing move still returns the old data and never throws", function()
+        local userdata, api = load()
+        api._files[OLD] = { { name = "Farm" } }
+        api.File.Write = function()
+            error("disk on fire")
+        end
+        local ok, rows = pcall(userdata.Read, "timers.dat")
+        t.truthy(ok, tostring(rows))
+        t.eq(rows[1].name, "Farm")
+        t.eq(api._files[OLD][1].name, "Farm", "old copy kept")
+    end)
+
     t.test(".data wins over an old copy in data/", function()
         local userdata, api = load()
         api._files[NEW] = { { name = "New" } }

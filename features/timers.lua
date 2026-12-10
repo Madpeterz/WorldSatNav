@@ -861,7 +861,11 @@ end
 
 function timers.MainUIReady(window)
 	mainWindow = window
-	timers.LoadTimers()
+	-- A bad timers file must never stop the form and buttons below from being made.
+	local ok, err = pcall(timers.LoadTimers)
+	if not ok then
+		helpers.DevLog("Loading timers failed: " .. tostring(err))
+	end
 	CreateForm(window)
 
 	newTimerButton = helpers.createButton("TimerNewButton", window, "New timer", 10, window:GetHeight() - 35)

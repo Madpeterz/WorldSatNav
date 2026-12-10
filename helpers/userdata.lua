@@ -27,30 +27,46 @@ local function ReadTable(path)
 	return nil
 end
 
+-- pairs, not next: the game's addon sandbox does not offer every Lua builtin.
+local function IsEmpty(rows)
+	for _ in pairs(rows) do
+		return false
+	end
+	return true
+end
+
 function userdata.Write(fileName, rows)
 	api.File:Write(userdata.Path(fileName), rows)
 end
 
--- The saved table for fileName, or nil when there is none.
--- When .data has no copy yet but data/ has one from an older version, it is copied to
--- .data. Only once the copy reads back is the old file blanked, so a file deleted
--- later (e.g. every timer removed) can't come back from the old copy.
-function userdata.Read(fileName)
-	local rows = ReadTable(userdata.Path(fileName))
-	if rows ~= nil then
-		return rows
-	end
+-- Copies an older data/ file into .data. Only once the copy reads back is the old file
+-- blanked, so a file emptied later (e.g. every timer removed) can't come back from it.
+local function MoveToUserFolder(fileName, legacyRows)
 	local legacyPath = userdata.LegacyPath(fileName)
-	local legacyRows = ReadTable(legacyPath)
-	if legacyRows == nil or next(legacyRows) == nil then
-		return nil
-	end
 	userdata.Write(fileName, legacyRows)
 	if ReadTable(userdata.Path(fileName)) ~= nil then
 		api.File:Write(legacyPath, {})
 		log.DevLog("Moved " .. legacyPath .. " to " .. userdata.Path(fileName))
 	else
 		log.DevLog("Could not move " .. legacyPath .. " to " .. userdata.Path(fileName) .. ", old copy kept")
+	end
+end
+
+-- The saved table for fileName, or nil when there is none. Never throws.
+-- When .data has no copy yet but data/ has one from an older version, that copy is
+-- returned and moved to .data; if the move fails it is still returned, and left in place.
+function userdata.Read(fileName)
+	local rows = ReadTable(userdata.Path(fileName))
+	if rows ~= nil then
+		return rows
+	end
+	local legacyRows = ReadTable(userdata.LegacyPath(fileName))
+	if legacyRows == nil or IsEmpty(legacyRows) then
+		return nil
+	end
+	local ok, err = pcall(MoveToUserFolder, fileName, legacyRows)
+	if not ok then
+		log.DevLog("Moving " .. fileName .. " to .data failed: " .. tostring(err))
 	end
 	return legacyRows
 end
