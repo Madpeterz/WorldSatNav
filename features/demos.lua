@@ -7,10 +7,11 @@ local eventbus = require("WorldSatNav/core/eventbus")
 local eventtopics = require("WorldSatNav/core/eventtopics")
 local regionmap = require("WorldSatNav/ui/regionmap")
 local coordinates = require("WorldSatNav/core/coordinates")
+local userdata = require("WorldSatNav/helpers/userdata")
 
 local demos = {}
 local demosData = {}
-local demosFilePath = "WorldSatNav/data/demos.dat"
+local DEMOS_FILE = "demos.dat" -- in WorldSatNav/.data/ (see helpers/userdata.lua)
 
 local demoAddButton = nil
 local demoWindow = nil
@@ -167,7 +168,7 @@ local function SaveDemosFile()
 		helpers.DevLog("Warning: Number of demos to save does not match number of demos in memory. This should not happen. Not saving to file to prevent potential data loss.")
 		return false
 	end
-	api.File:Write(demosFilePath, demosToSave)
+	userdata.Write(DEMOS_FILE, demosToSave)
 	return true
 end
 
@@ -317,8 +318,8 @@ local function DEMO_TRIGGER_ALERT()
 end
 
 local function loadDemosData()
-	local ok, demosDataFromFile = pcall(function() return api.File:Read(demosFilePath) end)
-	if not ok or type(demosDataFromFile) ~= "table" then
+	local demosDataFromFile = userdata.Read(DEMOS_FILE)
+	if demosDataFromFile == nil then
 		helpers.DevLog("No demos data file found")
 		return
 	end

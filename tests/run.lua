@@ -27,6 +27,7 @@ local files = {
     "sound",
     "countdown",
     "timers",
+    "userdata",
     "listtable",
     "pathfinder",
 }

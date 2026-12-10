@@ -6,3 +6,5 @@ data/syncserver.dat
 data/TargetDump.dat
 data/PlayerDump.dat
 data/timers.dat
+.data/*
+!.data/README.md

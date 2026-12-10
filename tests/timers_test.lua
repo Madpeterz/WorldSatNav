@@ -1,7 +1,7 @@
 -- features/timers.lua: create, fire, repeat without drift, finished state, save/load.
 return function(t, env)
     local NOW = 1792990123
-    local FILE = "WorldSatNav/data/timers.dat"
+    local FILE = "WorldSatNav/.data/timers.dat"
     local POSITION = { longitude = "W", latitude = "N", deg_long = 10, min_long = 5, sec_long = 0, deg_lat = 20, min_lat = 3, sec_lat = 0 }
 
     -- Loads timers against a fake clock/position and records every alert it raises.

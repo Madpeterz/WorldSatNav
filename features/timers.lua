@@ -11,11 +11,12 @@ local eventtopics = require("WorldSatNav/core/eventtopics")
 local coordinates = require("WorldSatNav/core/coordinates")
 local regionmap = require("WorldSatNav/ui/regionmap")
 local countdown = require("WorldSatNav/helpers/countdown")
+local userdata = require("WorldSatNav/helpers/userdata")
 
 local TOPICS = eventtopics.topics
 local timers = {}
 
-local TIMERS_FILE_PATH = "WorldSatNav/data/timers.dat"
+local TIMERS_FILE = "timers.dat" -- in WorldSatNav/.data/ (see helpers/userdata.lua)
 local MODE = "timers"
 local TRACK_TYPE = "Timer" -- maprendering maps this tracked type to the timers mode
 local KIND_SINGLE = "single"
@@ -118,14 +119,14 @@ local function SaveTimersFile()
 	table.sort(rows, function(left, right)
 		return tonumber(left.id) < tonumber(right.id)
 	end)
-	api.File:Write(TIMERS_FILE_PATH, rows)
+	userdata.Write(TIMERS_FILE, rows)
 end
 
 -- Replaces the in-memory timers with the ones saved in timers.dat.
 function timers.LoadTimers()
 	timersData = {}
 	nextTimerId = 1
-	local rows = api.File:Read(TIMERS_FILE_PATH)
+	local rows = userdata.Read(TIMERS_FILE)
 	if type(rows) ~= "table" then
 		helpers.DevLog("No timers file found")
 		return
