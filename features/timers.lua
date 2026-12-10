@@ -47,6 +47,7 @@ local form = nil
 local formVisible = false
 local formRepeating = false
 local formRestartable = false
+local formRedoId = nil -- set while the form is redoing a finished timer instead of making one
 local newTimerButton = nil
 local listTimersButton = nil
 local listTable = nil
@@ -202,22 +203,42 @@ function timers.CreateTimer(name, firstSeconds, everySeconds, restartable)
 	return true
 end
 
--- Starts a finished restartable timer again with its original duration, from now.
+-- Starts a finished restartable timer again, from now, with new settings (same
+-- arguments as CreateTimer). It keeps its id, map location and color.
+function timers.RedoTimer(id, name, firstSeconds, everySeconds, restartable)
+	local timer = timersData[id]
+	if timer == nil or timer.restart == nil or not IsDone(timer) then
+		return false
+	end
+	local deadline = countdown.NewDeadline(firstSeconds)
+	if deadline == nil then
+		Info("Unable to restart timer because the game clock is unavailable.")
+		return false
+	end
+	timer.name = name
+	timer.kind = everySeconds and KIND_REPEATING or KIND_SINGLE
+	timer.every = everySeconds
+	timer.restart = (restartable and not everySeconds) and firstSeconds or nil
+	timer.deadline = deadline
+	timer.firedAt = nil
+	SaveTimersFile()
+	local message = string.format("Timer '%s' restarted, triggers in %s", name, helpers.FormatSecondsRemaining(firstSeconds))
+	if everySeconds then
+		message = message .. ", then every " .. countdown.FormatInterval(everySeconds)
+	elseif timer.restart then
+		message = message .. ", restartable"
+	end
+	Info(message)
+	return true
+end
+
+-- Starts a finished restartable timer again with its original settings, from now.
 function timers.RestartTimer(id)
 	local timer = timersData[id]
 	if timer == nil or timer.restart == nil or not IsDone(timer) then
 		return false
 	end
-	local deadline = countdown.NewDeadline(timer.restart)
-	if deadline == nil then
-		Info("Unable to restart timer because the game clock is unavailable.")
-		return false
-	end
-	timer.deadline = deadline
-	timer.firedAt = nil
-	SaveTimersFile()
-	Info(string.format("Timer '%s' restarted, triggers in %s", timer.name, helpers.FormatSecondsRemaining(timer.restart)))
-	return true
+	return timers.RedoTimer(id, timer.name, timer.restart, nil, true)
 end
 
 function timers.RemoveTimer(id)
@@ -296,6 +317,17 @@ local function ClearDurationRow(row)
 	end
 end
 
+-- Fills a duration row from seconds; zero parts are left blank (blank counts as 0).
+local function FillDurationRow(row, seconds)
+	local days, hours, mins, secs = countdown.SplitDuration(seconds)
+	local values = { days = days, hours = hours, mins = mins, secs = secs }
+	for unit, value in pairs(values) do
+		if row[unit] ~= nil then
+			row[unit]:SetText(value > 0 and tostring(value) or "")
+		end
+	end
+end
+
 -- useSecs: read the row's secs box too (it only counts while it is shown).
 local function DurationRowSeconds(row, useSecs)
 	local secsText = nil
@@ -343,7 +375,7 @@ local function CreateForm(window)
 		end
 		return widget
 	end
-	add(helpers.createLabel("timerFormTitle", window, "New timer", 60, 15, 18, false, fontColor))
+	form.title = add(helpers.createLabel("timerFormTitle", window, "New timer", 60, 15, 18, false, fontColor))
 	form.nameInput = add(helpers.createTextInput("timerNameInput", window, 60, 50, 306, 29, "Timer name", 40, "Name", nil, false, fontColor))
 	add(form.nameInput.label)
 	add(helpers.createLabel("timerTypeLabel", window, "Type", 60, 110, 14, false, fontColor))
@@ -368,7 +400,7 @@ local function CreateForm(window)
 		formRestartable = checked == true
 	end)
 
-	add(helpers.createLabel("timerFormHint", window, "Pinned on the map at your current location.", 60, 315, 12, false, fontColor, 320))
+	form.hint = add(helpers.createLabel("timerFormHint", window, "", 60, 315, 12, false, fontColor, 420))
 	form.createButton = add(helpers.createButton("timerCreateButton", window, "Create", 60 * scale, 350 * scale))
 	form.createButton:SetHandler("OnClick", function()
 		timers.CreateClicked()
@@ -383,16 +415,29 @@ end
 
 local HideList -- defined with the list below
 
-function timers.ShowNewTimerForm()
-	if form == nil then
-		helpers.DevLog("Timer form not initialized yet")
-		return
-	end
+local FORM_HINT_NEW = "Pinned on the map at your current location."
+
+-- Redo hint: where the timer stays pinned, e.g. "Pinned in Solzreed at 12°34'56"N 78°09'12"W".
+local function RedoHint(timer)
+	local _, regionName = regionmap.GetRegionForSextant(timer.sextant)
+	return string.format("Pinned in %s at %s", regionName or "Unknown", helpers.FormatSextant(timer.sextant))
+end
+
+-- Clears the map/list and shows a blank single-timer form, titled for a new timer or a redo.
+local function OpenForm(redoId)
 	HideList()
 	eventbus.TriggerEvent(TOPICS.UI.closeGoto)
 	eventbus.TriggerEvent(TOPICS.UI.clearItems)
 	eventbus.TriggerEvent(TOPICS.UI.EmptyUI)
 	ShowModeButtons(false)
+	formRedoId = redoId
+	if form.title ~= nil then
+		form.title:SetText(redoId and "Redo timer" or "New timer")
+	end
+	if form.hint ~= nil then
+		form.hint:SetText(redoId and RedoHint(timersData[redoId]) or FORM_HINT_NEW)
+	end
+	form.createButton:SetText(redoId and "Go again" or "Create")
 	form.nameInput:SetText("")
 	ClearDurationRow(form.firstRow)
 	ClearDurationRow(form.everyRow)
@@ -402,6 +447,27 @@ function timers.ShowNewTimerForm()
 	formRepeating = false
 	formRestartable = false
 	SetFormVisible(true)
+end
+
+function timers.ShowNewTimerForm()
+	if form == nil then
+		helpers.DevLog("Timer form not initialized yet")
+		return
+	end
+	OpenForm(nil)
+end
+
+-- Opens the form prefilled from a finished restartable timer; Create then restarts it.
+function timers.ShowRedoForm(id)
+	local timer = timersData[id]
+	if form == nil or timer == nil or timer.restart == nil then
+		return
+	end
+	OpenForm(id)
+	form.nameInput:SetText(timer.name)
+	FillDurationRow(form.firstRow, timer.restart)
+	formRestartable = true
+	helpers.SetCheckboxState("timerRestartable", true)
 end
 
 function timers.CreateClicked()
@@ -427,9 +493,17 @@ function timers.CreateClicked()
 			return
 		end
 	end
-	if not timers.CreateTimer(name, firstSeconds, everySeconds, not formRepeating and formRestartable) then
+	local restartable = not formRepeating and formRestartable
+	local ok
+	if formRedoId ~= nil then
+		ok = timers.RedoTimer(formRedoId, name, firstSeconds, everySeconds, restartable)
+	else
+		ok = timers.CreateTimer(name, firstSeconds, everySeconds, restartable)
+	end
+	if not ok then
 		return
 	end
+	formRedoId = nil
 	SetFormVisible(false)
 	eventbus.TriggerEvent(TOPICS.UI.requestUIMode, MODE)
 end
@@ -594,9 +668,7 @@ ListRedoClicked = function(row)
 	if timer == nil then
 		return
 	end
-	if timers.RestartTimer(timer.id) then
-		timers.RedrawList(true)
-	end
+	timers.ShowRedoForm(timer.id)
 end
 
 HideList = function()

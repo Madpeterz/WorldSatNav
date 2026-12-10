@@ -217,6 +217,52 @@ return function(t, env)
         t.falsy(timers.RestartTimer(99))
     end)
 
+    t.test("redo restarts a finished timer with new settings, keeping its place", function()
+        local timers, api, alerts, tick = load()
+        timers.CreateTimer("Farm", 300, nil, true)
+        local before = savedRow(api, "Farm")
+        t.falsy(timers.RedoTimer(1, "Farm", 600, nil, true), "not while still counting down")
+        api._now = NOW + 301
+        tick()
+        t.eq(#alerts, 1)
+        api.Map.GetPlayerSextants = function()
+            return { longitude = "E", latitude = "S", deg_long = 1, min_long = 0, sec_long = 0, deg_lat = 1, min_lat = 0, sec_lat = 0 }
+        end
+        api._now = NOW + 1000
+        t.truthy(timers.RedoTimer(1, "Big farm", 600, nil, true))
+        t.isnil(savedRow(api, "Farm"))
+        local row = savedRow(api, "Big farm")
+        t.eq(row.id, "1")
+        t.isnil(row.firedAt)
+        t.eq(row.restart, "600")
+        t.eq(row.location.deg_long, 10, "stays where it was made")
+        t.eq(row.color, before.color)
+        t.near(secondsLeftOf(api, "Big farm"), 600, 0.5)
+        api._now = NOW + 1601
+        for _ = 1, 10 do
+            tick()
+        end
+        t.eq(#alerts, 2)
+    end)
+
+    t.test("redo can turn a restartable timer into a repeating or plain one", function()
+        local timers, api, _, tick = load()
+        timers.CreateTimer("Boss", 60, nil, true)
+        timers.CreateTimer("Plain", 60, nil, true)
+        api._now = NOW + 61
+        for _ = 1, 10 do
+            tick()
+        end
+        t.truthy(timers.RedoTimer(1, "Boss", 120, 3600, true))
+        local boss = savedRow(api, "Boss")
+        t.eq(boss.kind, "repeating")
+        t.eq(boss.every, "3600")
+        t.isnil(boss.restart, "repeating timers ignore restartable")
+        t.truthy(timers.RedoTimer(2, "Plain", 30, nil, false))
+        t.isnil(savedRow(api, "Plain").restart)
+        t.falsy(timers.RedoTimer(99, "Nope", 30, nil, true))
+    end)
+
     t.test("a restartable timer stays restartable after a reload", function()
         local timers, api, _, tick = load()
         timers.CreateTimer("Farm", 60, nil, true)
