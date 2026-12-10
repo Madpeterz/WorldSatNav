@@ -175,6 +175,59 @@ return function(t, env)
         t.eq(#alerts2, 0)
     end)
 
+    t.test("a restartable timer can be run again once it has fired", function()
+        local timers, api, alerts, tick = load()
+        timers.CreateTimer("Farm", 300, nil, true)
+        t.eq(savedRow(api, "Farm").restart, "300")
+        t.falsy(timers.RestartTimer(1), "not restartable while still counting down")
+        api._now = NOW + 301
+        tick()
+        t.eq(#alerts, 1)
+        t.truthy(savedRow(api, "Farm").firedAt)
+        api._now = NOW + 1000
+        t.truthy(timers.RestartTimer(1))
+        local row = savedRow(api, "Farm")
+        t.isnil(row.firedAt)
+        t.eq(row.restart, "300")
+        t.near(secondsLeftOf(api, "Farm"), 300, 0.5, "full duration again, from the restart")
+        for _ = 1, 10 do
+            tick()
+        end
+        t.eq(#alerts, 1)
+        api._now = NOW + 1301
+        for _ = 1, 10 do
+            tick()
+        end
+        t.eq(#alerts, 2, "fires again after the restarted period")
+    end)
+
+    t.test("only restartable single timers can be restarted", function()
+        local timers, api, _, tick = load()
+        timers.CreateTimer("Plain", 60, nil)
+        timers.CreateTimer("Boss", 60, 3600, true)
+        t.isnil(savedRow(api, "Plain").restart)
+        t.isnil(savedRow(api, "Boss").restart, "repeating timers ignore restartable")
+        api._now = NOW + 61
+        for _ = 1, 10 do
+            tick()
+        end
+        t.truthy(savedRow(api, "Plain").firedAt)
+        t.falsy(timers.RestartTimer(1))
+        t.falsy(timers.RestartTimer(2))
+        t.falsy(timers.RestartTimer(99))
+    end)
+
+    t.test("a restartable timer stays restartable after a reload", function()
+        local timers, api, _, tick = load()
+        timers.CreateTimer("Farm", 60, nil, true)
+        api._now = NOW + 61
+        tick()
+        local reloaded, api2 = load({ now = NOW + 500, files = api._files })
+        reloaded.LoadTimers()
+        t.truthy(reloaded.RestartTimer(1))
+        t.near(secondsLeftOf(api2, "Farm"), 60, 0.5)
+    end)
+
     t.test("RemoveTimer deletes from the file", function()
         local timers, api = load()
         timers.CreateTimer("Farm", 60, nil)

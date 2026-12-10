@@ -1,5 +1,6 @@
 -- Timers: player-made countdowns pinned to where they were created.
--- A single timer fires once and is then kept (greyed out) until deleted. A repeating
+-- A single timer fires once and is then kept (greyed out) until deleted, or, if it was
+-- made restartable, until the player starts it again from the list. A repeating
 -- timer fires, then schedules its next run from the old due time so it never drifts.
 local api = require("api")
 local helpers = require("WorldSatNav/helpers")
@@ -30,8 +31,10 @@ local COUNT_UP_LIMIT_SECONDS = 4 * 60
 -- List text color for finished single timers.
 local DONE_TEXT_COLOR = { 0.45, 0.45, 0.45, 1 }
 
--- id -> { id, name, kind, every, sextant, color, deadline, firedAt }
+-- id -> { id, name, kind, every, restart, sextant, color, deadline, firedAt }
 --   every:    seconds between runs (repeating only)
+--   restart:  original duration in seconds for a restartable single timer; once it has
+--             fired it can be started again ("Redo") instead of only being deleted
 --   deadline: countdown deadline for the next run
 --   firedAt:  timestamp digit string once a single timer has fired (= done)
 local timersData = {}
@@ -43,6 +46,7 @@ local mainWindow = nil
 local form = nil
 local formVisible = false
 local formRepeating = false
+local formRestartable = false
 local newTimerButton = nil
 local listTimersButton = nil
 local listTable = nil
@@ -99,6 +103,7 @@ local function SaveTimersFile()
 				name = timer.name,
 				kind = timer.kind,
 				every = timer.every and string.format("%d", timer.every) or nil,
+				restart = timer.restart and string.format("%d", timer.restart) or nil,
 				location = timer.sextant,
 				color = tostring(timer.color),
 				anchor = anchor,
@@ -134,6 +139,10 @@ function timers.LoadTimers()
 		local deadline = countdown.DeserializeDeadline(row.anchor, row.offset)
 		local kind = row.kind == KIND_REPEATING and KIND_REPEATING or KIND_SINGLE
 		local every = tonumber(row.every)
+		local restart = tonumber(row.restart)
+		if kind ~= KIND_SINGLE or restart == nil or restart <= 0 then
+			restart = nil
+		end
 		local usable = id ~= nil and sextant ~= nil and deadline ~= nil
 			and (kind == KIND_SINGLE or (every ~= nil and every > 0))
 		if usable then
@@ -142,6 +151,7 @@ function timers.LoadTimers()
 				name = tostring(row.name or "Timer"),
 				kind = kind,
 				every = kind == KIND_REPEATING and every or nil,
+				restart = restart,
 				sextant = sextant,
 				color = ValidColor(row.color),
 				deadline = deadline,
@@ -156,7 +166,8 @@ function timers.LoadTimers()
 	helpers.DevLog("Loaded " .. loaded .. " timers")
 end
 
-function timers.CreateTimer(name, firstSeconds, everySeconds)
+-- restartable: single timers only; keeps firstSeconds so the timer can be run again.
+function timers.CreateTimer(name, firstSeconds, everySeconds, restartable)
 	local sextant = coordinates.NormalizeSextant(api.Map:GetPlayerSextants())
 	if type(sextant) ~= "table" then
 		Info("Unable to create timer because player coordinates are unavailable.")
@@ -174,6 +185,7 @@ function timers.CreateTimer(name, firstSeconds, everySeconds)
 		name = name,
 		kind = everySeconds and KIND_REPEATING or KIND_SINGLE,
 		every = everySeconds,
+		restart = (restartable and not everySeconds) and firstSeconds or nil,
 		sextant = sextant,
 		color = PickColor(),
 		deadline = deadline,
@@ -183,8 +195,28 @@ function timers.CreateTimer(name, firstSeconds, everySeconds)
 	local message = string.format("Timer '%s' set, triggers in %s", name, helpers.FormatSecondsRemaining(firstSeconds))
 	if everySeconds then
 		message = message .. ", then every " .. countdown.FormatInterval(everySeconds)
+	elseif timersData[id].restart then
+		message = message .. ", restartable"
 	end
 	Info(message)
+	return true
+end
+
+-- Starts a finished restartable timer again with its original duration, from now.
+function timers.RestartTimer(id)
+	local timer = timersData[id]
+	if timer == nil or timer.restart == nil or not IsDone(timer) then
+		return false
+	end
+	local deadline = countdown.NewDeadline(timer.restart)
+	if deadline == nil then
+		Info("Unable to restart timer because the game clock is unavailable.")
+		return false
+	end
+	timer.deadline = deadline
+	timer.firedAt = nil
+	SaveTimersFile()
+	Info(string.format("Timer '%s' restarted, triggers in %s", timer.name, helpers.FormatSecondsRemaining(timer.restart)))
 	return true
 end
 
@@ -223,19 +255,26 @@ end
 
 local DURATION_UNITS = { "days", "hours", "mins" }
 
--- "Title" label over three small inputs: [  ] days [  ] hours [  ] mins
-local function CreateDurationRow(prefix, parent, title, y, fontColor)
-	local row = { widgets = {} }
+-- "Title" label over small inputs: [  ] days [  ] hours [  ] mins, plus [  ] secs when
+-- withSecs. The secs widgets go in row.secsWidgets, not row.widgets, so the caller can
+-- show them only for single timers.
+local function CreateDurationRow(prefix, parent, title, y, fontColor, withSecs)
+	local row = { widgets = {}, secsWidgets = {} }
 	row.title = helpers.createLabel(prefix .. "Title", parent, title, 60, y, 14, false, fontColor)
 	table.insert(row.widgets, row.title)
+	local units = { "days", "hours", "mins" }
+	if withSecs then
+		table.insert(units, "secs")
+	end
 	local x = 60
-	for _, unit in ipairs(DURATION_UNITS) do
+	for _, unit in ipairs(units) do
 		local input = helpers.createTextInput(prefix .. unit, parent, x, y + 22, 50, 29, "0", 3, nil, nil, false, fontColor)
-		local unitLabel = helpers.createLabel(prefix .. unit .. "Label", parent, unit, x + 55, y + 27, 14, false, fontColor, 50)
+		local unitLabel = helpers.createLabel(prefix .. unit .. "Label", parent, unit, x + 55, y + 27, 14, false, fontColor, 40)
 		row[unit] = input
-		table.insert(row.widgets, input)
-		table.insert(row.widgets, unitLabel)
-		x = x + 110
+		local list = unit == "secs" and row.secsWidgets or row.widgets
+		table.insert(list, input)
+		table.insert(list, unitLabel)
+		x = x + 95
 	end
 	return row
 end
@@ -252,10 +291,18 @@ local function ClearDurationRow(row)
 	for _, unit in ipairs(DURATION_UNITS) do
 		row[unit]:SetText("")
 	end
+	if row.secs ~= nil then
+		row.secs:SetText("")
+	end
 end
 
-local function DurationRowSeconds(row)
-	return countdown.DurationFromFields(row.days:GetText(), row.hours:GetText(), row.mins:GetText())
+-- useSecs: read the row's secs box too (it only counts while it is shown).
+local function DurationRowSeconds(row, useSecs)
+	local secsText = nil
+	if useSecs and row.secs ~= nil then
+		secsText = row.secs:GetText() or ""
+	end
+	return countdown.DurationFromFields(row.days:GetText(), row.hours:GetText(), row.mins:GetText(), secsText)
 end
 
 local function SetFormVisible(visible)
@@ -267,12 +314,22 @@ local function SetFormVisible(visible)
 	helpers.ToggleCheckboxVisable("timerTypeSingle", visible)
 	helpers.ToggleCheckboxVisable("timerTypeRepeating", visible)
 	ShowWidgets(form.everyRow.widgets, visible and formRepeating)
+	ShowWidgets(form.firstRow.secsWidgets, visible and not formRepeating)
+	helpers.ToggleCheckboxVisable("timerRestartable", visible and not formRepeating)
 end
 
+-- The "Every" row (repeating) and the Restartable box (single) share the same spot.
+-- Picking Repeating also unticks Restartable, so going back to Single starts unticked.
 local function SetRepeating(repeating)
 	formRepeating = repeating
+	if repeating then
+		formRestartable = false
+		helpers.SetCheckboxState("timerRestartable", false)
+	end
 	if form ~= nil then
 		ShowWidgets(form.everyRow.widgets, formVisible and repeating)
+		ShowWidgets(form.firstRow.secsWidgets, formVisible and not repeating)
+		helpers.ToggleCheckboxVisable("timerRestartable", formVisible and not repeating)
 	end
 end
 
@@ -301,12 +358,15 @@ local function CreateForm(window)
 		end
 	end, nil, nil, "TimerType", nil, true)
 
-	local firstRow = CreateDurationRow("timerFirst", window, "Triggers in", 175, fontColor)
+	local firstRow = CreateDurationRow("timerFirst", window, "Triggers in", 175, fontColor, true)
 	for _, widget in ipairs(firstRow.widgets) do
 		add(widget)
 	end
 	form.firstRow = firstRow
 	form.everyRow = CreateDurationRow("timerEvery", window, "Every", 245, fontColor)
+	helpers.CreateSkinnedCheckbox("timerRestartable", window, "Restartable", 60, 255, false, function(checked)
+		formRestartable = checked == true
+	end)
 
 	add(helpers.createLabel("timerFormHint", window, "Pinned on the map at your current location.", 60, 315, 12, false, fontColor, 320))
 	form.createButton = add(helpers.createButton("timerCreateButton", window, "Create", 60 * scale, 350 * scale))
@@ -338,7 +398,9 @@ function timers.ShowNewTimerForm()
 	ClearDurationRow(form.everyRow)
 	helpers.SetCheckboxState("timerTypeSingle", true)
 	helpers.SetCheckboxState("timerTypeRepeating", false)
+	helpers.SetCheckboxState("timerRestartable", false)
 	formRepeating = false
+	formRestartable = false
 	SetFormVisible(true)
 end
 
@@ -351,7 +413,7 @@ function timers.CreateClicked()
 		Info("Timer needs a name.")
 		return
 	end
-	local firstSeconds, firstError = DurationRowSeconds(form.firstRow)
+	local firstSeconds, firstError = DurationRowSeconds(form.firstRow, not formRepeating)
 	if firstSeconds == nil then
 		Info("Timer 'Triggers in' " .. tostring(firstError) .. ".")
 		return
@@ -365,7 +427,7 @@ function timers.CreateClicked()
 			return
 		end
 	end
-	if not timers.CreateTimer(name, firstSeconds, everySeconds) then
+	if not timers.CreateTimer(name, firstSeconds, everySeconds, not formRepeating and formRestartable) then
 		return
 	end
 	SetFormVisible(false)
@@ -413,7 +475,34 @@ local function TypeText(timer)
 	if timer.kind == KIND_REPEATING then
 		return "Every\n" .. countdown.FormatInterval(timer.every)
 	end
+	if timer.restart ~= nil then
+		return "Single\nRestartable"
+	end
 	return "Single"
+end
+
+local ListRedoClicked -- defined below, with the other row handlers
+
+local function CanRedo(timer)
+	return timer.restart ~= nil and IsDone(timer)
+end
+
+-- Name column cell: when Redo is offered, the period it will restart with goes under
+-- the name (e.g. "10d 23h 30m").
+local function NameCell(timer, textColor)
+	local text = timer.name
+	if CanRedo(timer) then
+		text = text .. "\n" .. countdown.FormatInterval(timer.restart)
+	end
+	return { text = text, color = textColor }
+end
+
+-- Type column cell: a finished restartable timer gets a Redo button there instead.
+local function TypeCell(timer, textColor)
+	if CanRedo(timer) then
+		return { text = "Redo", onClick = ListRedoClicked }
+	end
+	return { text = TypeText(timer), color = textColor }
 end
 
 -- keepPage: stay on the current page (clamped) instead of jumping to the first.
@@ -427,8 +516,8 @@ function timers.RedrawList(keepPage)
 		local textColor = IsDone(entry.timer) and DONE_TEXT_COLOR or nil
 		table.insert(rowData, {
 			"»",
-			{ text = entry.timer.name, color = textColor },
-			{ text = TypeText(entry.timer), color = textColor },
+			NameCell(entry.timer, textColor),
+			TypeCell(entry.timer, textColor),
 			{ text = StatusText(entry.timer, entry.left), color = textColor },
 			"×",
 		})
@@ -442,6 +531,35 @@ function timers.RedrawList(keepPage)
 	listTable.rowKeys = rowKeys
 	listTable.SetPageControl(page, LIST_PAGE_SIZE)
 	listTable.Update(rowData)
+end
+
+local STATUS_COLUMN = 4
+
+-- Once-a-second update: rewrites only the "Next in" cells in place, so the table
+-- doesn't flash. Falls back to a full redraw when the rows no longer match the timers
+-- (one was added or removed) or a cell changes shape (e.g. its line count).
+-- Order can't change from time passing alone: active timers all count down together,
+-- and a timer that fires redraws the list anyway.
+function timers.RefreshListTimes()
+	if listTable == nil or type(listTable.rowKeys) ~= "table" then
+		return
+	end
+	local count = 0
+	for _ in pairs(timersData) do
+		count = count + 1
+	end
+	if count ~= #listTable.rowKeys then
+		timers.RedrawList(true)
+		return
+	end
+	for row, id in ipairs(listTable.rowKeys) do
+		local timer = timersData[id]
+		if timer == nil
+			or not listTable.SetCellText(row, STATUS_COLUMN, StatusText(timer, countdown.SecondsLeft(timer.deadline))) then
+			timers.RedrawList(true)
+			return
+		end
+	end
 end
 
 local function TimerForRow(row)
@@ -469,6 +587,16 @@ local function ListRemoveClicked(row)
 	timers.RemoveTimer(timer.id)
 	Info("Timer '" .. tostring(timer.name) .. "' deleted.")
 	timers.RedrawList(true)
+end
+
+ListRedoClicked = function(row)
+	local timer = TimerForRow(row)
+	if timer == nil then
+		return
+	end
+	if timers.RestartTimer(timer.id) then
+		timers.RedrawList(true)
+	end
 end
 
 HideList = function()
@@ -575,6 +703,10 @@ local function FireTimer(timer, secondsLeft)
 	else
 		-- Single timer (or a repeating one that can't be rescheduled): done.
 		timer.firedAt = helpers.GetCurrentTimestampText() or "unknown"
+		if timer.restart ~= nil then
+			typeText = "Restartable"
+			nextText = "Redo from the list"
+		end
 	end
 	helpers.DevLog("Timer '" .. timer.name .. "' fired, overdue by " .. tostring(overdue) .. "s")
 
@@ -628,11 +760,21 @@ local function CheckTimers()
 end
 
 local throttledCheck = helpers.throttle(constants.timing.timerPoll, CheckTimers)
--- Keeps the list's "Next in" column current while it is open.
-local throttledListRefresh = helpers.throttle(constants.timing.timerPoll * 10, function()
-	if listVisible then
-		timers.RedrawList(true)
+-- Keeps the list's "Next in" column current while it is open. It updates when the game
+-- clock moves to a new second rather than on a fixed timer, so the countdown steps
+-- once a second instead of now and then skipping or repeating a second.
+local lastListSecond = nil
+local throttledListRefresh = helpers.throttle(constants.timing.timerClockPoll, function()
+	if not listVisible then
+		lastListSecond = nil
+		return
 	end
+	local now = helpers.GetCurrentTimestampText()
+	if now == nil or now == lastListSecond then
+		return
+	end
+	lastListSecond = now
+	timers.RefreshListTimes()
 end)
 
 function timers.onUpdate(dt)

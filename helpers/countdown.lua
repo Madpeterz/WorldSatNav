@@ -31,18 +31,24 @@ function countdown.ParseField(text)
     return tonumber(trimmed)
 end
 
--- Total seconds for a days/hours/mins triple of text fields.
+-- Total seconds for days/hours/mins text fields, plus an optional secs field (nil when
+-- the form has no secs box, which also makes the minimum 1 minute instead of 1 second).
 -- Returns seconds, or nil plus a message the player can act on.
-function countdown.DurationFromFields(daysText, hoursText, minsText)
+function countdown.DurationFromFields(daysText, hoursText, minsText, secsText)
+    local hasSecs = secsText ~= nil
     local days = countdown.ParseField(daysText)
     local hours = countdown.ParseField(hoursText)
     local mins = countdown.ParseField(minsText)
-    if days == nil or hours == nil or mins == nil then
+    local secs = countdown.ParseField(secsText)
+    if days == nil or hours == nil or mins == nil or secs == nil then
+        if hasSecs then
+            return nil, "days, hours, mins and secs must be whole numbers"
+        end
         return nil, "days, hours and mins must be whole numbers"
     end
-    local total = days * SECONDS_PER_DAY + hours * SECONDS_PER_HOUR + mins * SECONDS_PER_MINUTE
+    local total = days * SECONDS_PER_DAY + hours * SECONDS_PER_HOUR + mins * SECONDS_PER_MINUTE + secs
     if total <= 0 then
-        return nil, "must be at least 1 minute"
+        return nil, hasSecs and "must be at least 1 second" or "must be at least 1 minute"
     end
     if total > countdown.MAX_DURATION_SECONDS then
         return nil, "must be 180 days or less"
@@ -50,18 +56,19 @@ function countdown.DurationFromFields(daysText, hoursText, minsText)
     return total
 end
 
--- Splits seconds into whole days, hours and minutes (seconds dropped).
+-- Splits seconds into whole days, hours, minutes and leftover seconds.
 function countdown.SplitDuration(seconds)
     seconds = math.max(0, math.floor(tonumber(seconds) or 0))
     local days = math.floor(seconds / SECONDS_PER_DAY)
     local hours = math.floor((seconds % SECONDS_PER_DAY) / SECONDS_PER_HOUR)
     local mins = math.floor((seconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE)
-    return days, hours, mins
+    local secs = seconds % SECONDS_PER_MINUTE
+    return days, hours, mins, secs
 end
 
--- Short label for an interval, e.g. "1d 2h 30m", "45m".
+-- Short label for an interval, e.g. "1d 2h 30m", "45m", "1m 30s".
 function countdown.FormatInterval(seconds)
-    local days, hours, mins = countdown.SplitDuration(seconds)
+    local days, hours, mins, secs = countdown.SplitDuration(seconds)
     local parts = {}
     if days > 0 then
         table.insert(parts, days .. "d")
@@ -69,8 +76,14 @@ function countdown.FormatInterval(seconds)
     if hours > 0 then
         table.insert(parts, hours .. "h")
     end
-    if mins > 0 or #parts == 0 then
+    if mins > 0 then
         table.insert(parts, mins .. "m")
+    end
+    if secs > 0 then
+        table.insert(parts, secs .. "s")
+    end
+    if #parts == 0 then
+        return "0m"
     end
     return table.concat(parts, " ")
 end

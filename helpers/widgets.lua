@@ -682,6 +682,9 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
     listTable.colSizes = {}
     listTable.LabelsInUse = {}
     listTable.ButtonsInUse = {}
+    -- [row][column] -> the labels showing that cell on the current page (one per line),
+    -- so SetCellText can change a cell without rebuilding the table.
+    listTable.CellLabels = {}
     listTable._LabelCounter = 0
     listTable._ButtonCounter = 0
     listTable._IsVisible = true
@@ -784,13 +787,22 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
         for rowindex, entry in pairs(data) do
             if rowindex > skipToIndex then
                 currentX = listTable._OffsetX
+                local rowLabels = {}
+                listTable.CellLabels[rowindex] = rowLabels
                 for columnIndex, cell in pairs(entry) do
                     local localcolConfig = listTable.colConfigs[columnIndex]
                     -- A cell is plain text, or { text = ..., color = {r, g, b[, a]} }.
+                    -- { text = ..., onClick = fn } makes just that cell a button, even in a
+                    -- text column; fn is called like a column callback (row, column).
                     local cellColor = nil
+                    local cellOnClick = nil
                     if type(cell) == "table" then
                         cellColor = cell.color
+                        cellOnClick = cell.onClick
                         cell = cell.text
+                    end
+                    if cellOnClick ~= nil then
+                        localcolConfig = { isButton = true, OnClickCallback = cellOnClick }
                     end
                     if localcolConfig ~= nil and localcolConfig.isButton == true then
                         local button = listTable.GetButtonFromPool()
@@ -818,6 +830,8 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
                         local cellText = tostring(cell)
                         if string.find(cellText, "\n", 1, true) then
                             local lineOffsetY = 0
+                            local cellLabels = {}
+                            rowLabels[columnIndex] = cellLabels
                             for line in string.gmatch(cellText, "[^\r\n]+") do
                                 local label = listTable.GetLabelFromPool()
                                 if label == nil then
@@ -830,6 +844,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
                                 label:RemoveAllAnchors()
                                 label:AddAnchor("TOPLEFT", listTable.parent, currentX, currentY + lineOffsetY)
                                 table.insert(listTable.LabelsInUse, label)
+                                table.insert(cellLabels, label)
                                 lineOffsetY = lineOffsetY + 20
                             end
                         else
@@ -844,6 +859,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
                             label:RemoveAllAnchors()
                             label:AddAnchor("TOPLEFT", listTable.parent, currentX, currentY)
                             table.insert(listTable.LabelsInUse, label)
+                            rowLabels[columnIndex] = { label }
                         end
                     end
                     currentX = currentX + (listTable.colSizes[columnIndex] or 150)
@@ -925,6 +941,32 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
             table.insert(listTable.ButtonsPool, btn)
         end
         listTable.ButtonsInUse = {}
+        listTable.CellLabels = {}
+    end
+    -- Changes a text cell in place, without the hide/reshow flash of Update.
+    -- Returns true when done or when the row is not on the current page (nothing to
+    -- change), false when the cell can't be changed in place (a button cell, or the
+    -- new text has a different number of lines): call Update instead.
+    listTable.SetCellText = function(row, col, text)
+        local rowLabels = listTable.CellLabels[row]
+        if rowLabels == nil then
+            return true
+        end
+        local cellLabels = rowLabels[col]
+        if cellLabels == nil then
+            return false
+        end
+        local lines = {}
+        for line in string.gmatch(tostring(text), "[^\r\n]+") do
+            table.insert(lines, line)
+        end
+        if #lines ~= #cellLabels then
+            return false
+        end
+        for index, label in ipairs(cellLabels) do
+            label:SetText(lines[index])
+        end
+        return true
     end
     return listTable
 

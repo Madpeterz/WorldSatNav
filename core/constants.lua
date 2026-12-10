@@ -37,7 +37,8 @@ local Constants = {
 		demoClockPoll = updateRate * 3,    -- 975ms: UTC / your time labels on the demo add window
 		dawnsGuidedRefresh = 45000,        -- 45s: sweep expired timed guided visits, re-render if any lapsed
 		eventExpirePoll = 30000,           -- world-event expiry sweep
-		timerPoll = updateRate * 3,        -- 975ms: user timer trigger check
+		timerPoll = 1000,                  -- 1s: user timer trigger check
+		timerClockPoll = updateRate / 4,   -- ~81ms: watch for the clock's next second (open timer list)
 	},
 
 	-- Map icon sets shared between features

@@ -73,7 +73,9 @@ you can also use the share code system to import/export with friends and guild m
 Need a reminder for crops, a boss respawn or anything else? select "Timers" from the UI right side menu
 and click "New timer", give it a name and pick:
 
-- Single: goes off once after X days, X hours and X mins
+- Single: goes off once after X days, X hours, X mins and X secs
+  - tick "Restartable" to keep it for reuse: once it has gone off, click "Redo" in "List timers"
+    to start the same wait again from now (the wait is shown under the timer's name)
 - Repeating: goes off after the first wait, then every X days, X hours and X mins
 
 each timer is pinned to the map where you were standing when you made it, with its own colored orb.
