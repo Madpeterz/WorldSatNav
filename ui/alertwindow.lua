@@ -117,7 +117,7 @@ function alertwindow.ShowAlert(data)
     applyAlertData(data)
     alertWindow:Show(true)
     -- A sound problem must never stop the alert itself from showing.
-    local ok, err = pcall(sound.PlayAlert)
+    local ok, err = pcall(sound.PlayAlertFor, data.source)
     if not ok then
         helpers.DevLog("Alert sound failed: " .. tostring(err))
     end

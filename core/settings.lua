@@ -63,6 +63,10 @@ local defaultSettings = {
     DisableAlertLeviathan = false,
     DisableAlertPerdita = false,
     DisableAlertSunfish = false,
+    -- Alert sound per alert source (demo / event / timer)
+    AlertSoundDemos = true,
+    AlertSoundEvents = true,
+    AlertSoundTimers = true,
 
     -- Equip
     SwapToWaterTitle = false,

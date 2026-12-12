@@ -135,6 +135,7 @@ clicking the cog icon will give you the setting menu
   - Enable alerts for events (a red alert window will open when a world event happens so you can track it)
   - Keep events for [X] mins (How long to keep world events before removing them from the map)
   - Show alerts for (tick the event types that should open an alert: Warehouse, Crates, Ghostship, Leviathan, Perdita, Sunfish)
+  - Alert sounds (untick Demos, Events or Timers to keep that alert silent; all on by default)
 
 - Location
   - Output location to file (your sextant coordinates are written to file, letting tools outside the game read your current location — e.g. an external heatmap/wandering tracker.)
@@ -158,7 +159,7 @@ clicking the cog icon will give you the setting menu
 
 ### Alert sound
 
-Demo and world event alerts play two game sounds stacked together: `ranking` and `skill_book`. The addon API cannot play a sound directly, so each sound is attached to a hidden window that opens with the alert. To change them edit `alertSounds` in `core/constants.lua` (keys are listed under `SetSounds` in API_DOCUMENTATION.md).
+Demo, world event and timer alerts play two game sounds stacked together: `ranking` and `skill_book`. The addon API cannot play a sound directly, so each sound is attached to a hidden window that opens with the alert. To change them edit `alertSounds` in `core/constants.lua` (keys are listed under `SetSounds` in API_DOCUMENTATION.md). Each alert type can be muted under Events > Alert sounds.
 
 ### Running the tests
 

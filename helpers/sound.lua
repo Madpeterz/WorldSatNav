@@ -1,5 +1,6 @@
 local api = require("api")
 local constants = require("WorldSatNav/core/constants")
+local settingsModule = require("WorldSatNav/core/settings")
 
 -- The addon API has no "play this sound" call. A widget only plays a sound when the
 -- engine drives it: a button when clicked, a window when it opens. So an alert plays
@@ -62,6 +63,32 @@ end
 function sound.PlayAlert()
     local keys = constants.alertSounds
     return sound.PlayStacked(keys[1], keys[2])
+end
+
+-- Alert data `source` -> setting that turns its alert sound on or off.
+local ALERT_SOUND_SETTINGS = {
+    demo = "AlertSoundDemos",
+    event = "AlertSoundEvents",
+    timer = "AlertSoundTimers",
+}
+
+--- Whether an alert from this source should play a sound.
+-- Sources without a setting always play.
+function sound.AlertSoundEnabled(source)
+    local settingName = ALERT_SOUND_SETTINGS[source]
+    if settingName == nil then
+        return true
+    end
+    return settingsModule.Get(settingName) ~= false
+end
+
+--- Play the alert sound for an alert source, unless its sound is turned off.
+-- @return boolean, boolean whether each slot was opened
+function sound.PlayAlertFor(source)
+    if not sound.AlertSoundEnabled(source) then
+        return false, false
+    end
+    return sound.PlayAlert()
 end
 
 function sound.Release()

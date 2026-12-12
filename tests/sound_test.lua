@@ -98,6 +98,34 @@ return function(t, env)
         t.eq(log[#log], "WorldSatNavSoundSlot2:show=true")
     end)
 
+    t.test("PlayAlertFor plays by default for every source", function()
+        for _, source in ipairs({ "demo", "event", "timer", "other" }) do
+            local sound, log = load()
+            local a, b = sound.PlayAlertFor(source)
+            t.truthy(a)
+            t.truthy(b)
+            t.truthy(indexOf(log, "WorldSatNavSoundSlot1:sounds=ranking"))
+        end
+    end)
+
+    t.test("PlayAlertFor stays silent when that source's sound is off", function()
+        local sound, log = load({ AlertSoundDemos = false, AlertSoundEvents = false, AlertSoundTimers = false })
+        for _, source in ipairs({ "demo", "event", "timer" }) do
+            local a, b = sound.PlayAlertFor(source)
+            t.falsy(a)
+            t.falsy(b)
+        end
+        t.eq(#log, 0)
+    end)
+
+    t.test("turning one source off leaves the others playing", function()
+        local sound = load({ AlertSoundEvents = false })
+        t.falsy(sound.AlertSoundEnabled("event"))
+        t.truthy(sound.AlertSoundEnabled("demo"))
+        t.truthy(sound.AlertSoundEnabled("timer"))
+        t.truthy(sound.PlayAlertFor("timer"))
+    end)
+
     t.test("Release frees every slot that was created", function()
         local sound, log = load()
         sound.PlayStacked("store", "loot")

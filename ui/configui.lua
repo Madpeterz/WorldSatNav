@@ -144,6 +144,9 @@ local function CheckBoxUpdate(checkState, checkboxId)
     elseif checkboxId == "targetIconShowDawns" then SettingName = "HideTargetIconDawns"
     elseif checkboxId == "targetIconShowTimers" then SettingName = "HideTargetIconTimers"
     elseif checkboxId == "timersShowDone" then SettingName = "ShowDoneTimers"
+    elseif checkboxId == "alertSoundDemos" then SettingName = "AlertSoundDemos"
+    elseif checkboxId == "alertSoundEvents" then SettingName = "AlertSoundEvents"
+    elseif checkboxId == "alertSoundTimers" then SettingName = "AlertSoundTimers"
     end
     if SettingName ~= nil then
         if INVERTED_CHECKBOXES[checkboxId] then
@@ -305,6 +308,13 @@ function configui.CreateConfigUI(MapUIWindow)
     CreateTabCheckbox("Events", "eventsAlertLeviathan", MapUIWindow, "Leviathan", col2, 203, CheckedFor("eventsAlertLeviathan", "DisableAlertLeviathan"), CheckBoxUpdate)
     CreateTabCheckbox("Events", "eventsAlertPerdita", MapUIWindow, "Perdita", col1, 229, CheckedFor("eventsAlertPerdita", "DisableAlertPerdita"), CheckBoxUpdate)
     CreateTabCheckbox("Events", "eventsAlertSunfish", MapUIWindow, "Sunfish", col2, 229, CheckedFor("eventsAlertSunfish", "DisableAlertSunfish"), CheckBoxUpdate)
+
+    CreateTabDivider("Events", "eventsDiv2", MapUIWindow, 257)
+
+    CreateTabLabel("Events", "alertSoundsLabel", MapUIWindow, "Alert sounds:", 40, 269, 9)
+    CreateTabCheckbox("Events", "alertSoundDemos", MapUIWindow, "Demos", 40, 291, settingsModule.Is("AlertSoundDemos", true), CheckBoxUpdate)
+    CreateTabCheckbox("Events", "alertSoundEvents", MapUIWindow, "Events", 150, 291, settingsModule.Is("AlertSoundEvents", true), CheckBoxUpdate)
+    CreateTabCheckbox("Events", "alertSoundTimers", MapUIWindow, "Timers", 260, 291, settingsModule.Is("AlertSoundTimers", true), CheckBoxUpdate)
 
     -- Config tab
     CreateTabCheckbox("Config", "locationOutput", MapUIWindow, "Output location to file", 40, 65, settingsModule.Is("EnableLocationOutput", true), CheckBoxUpdate)

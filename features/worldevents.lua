@@ -228,7 +228,7 @@ function worldevents.WorldMessageProcessor(event, message, iconKey, sextants, in
         countdownEndText = " ",
         countUpTo5Minutes = true,
         trackText = "Track",
-        source = "custom",
+        source = "event",
         payload = { sextant = sextants, trackType = "Event" },
         })
     end
