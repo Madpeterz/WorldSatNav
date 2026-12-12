@@ -13,7 +13,7 @@ buildings.BuildingNames = {
     "Private Sawmill", -- 8x8
     "Private Masonry Table", -- 8x8
     "Private Leatherwork Table", -- 8x8
-    "Gazebo Farm", -- 16x16
+    "Gazebo Farm", -- 24x24
     "Solar Scarecrow Farm", -- 16x16
     "Lunar Scarecrow Farm", -- 16x16
     "Stellar Scarecrow Farm", -- 16x16
@@ -30,8 +30,8 @@ buildings.BuildingNames = {
     "Miner's Farmhouse", -- 24x24
     "Recovering Cherry Treehouse", -- 28x28
     "Desserted House", -- 24x24
-    "Beanstalk House", -- 48x48
-    "Rose Quartz Solarium", -- 24x24
+    "Beanstalk House", -- 44x44
+    "Rose Quartz Solarium", -- 28x28
     "Rancher's Farmhouse", -- 24x24
     "Harvester's Farmhouse", -- 24x24
     "Advanced Fellowship Plaza", -- 24x24
@@ -40,7 +40,7 @@ buildings.BuildingNames = {
     "Tradesman's Manor", -- 24x24
     "Armorer's Townhouse", -- 24x24
     "Thatched Farmhouse", -- 24x24
-    "Gazebo Farm", -- 16x16
+    "Gazebo Farm", -- 24x24
     "Tudor Slate Cottage", -- 16x16
     "Freezing Cold Icehouse", -- 24x24
     "Storage Silo", -- 8x8
@@ -109,6 +109,7 @@ buildings.BuildingNames = {
     "Swept Roof Cottage", -- 16x16
     "Sapphire Solarium", -- 28x28
     "Winter Maiden’s Cozy House", -- 28x28
+    "Stellar Pavilion Farm Kit", -- 24x24
 }
 
 -- name -> numeric id, derived from BuildingNames order (id 0 = "Unknown")
