@@ -13,7 +13,9 @@ local locationoutput = require("WorldSatNav/features/locationoutput")
 local tracking = {}
 
 local TRACK_WINDOW = nil
-local lastArrowDir = ""
+local arrowTexture = "" -- picture on the arrow ("n" or a special one)
+local arrowTarget = nil -- bearing the arrow is turning to; nil while a special picture shows
+local arrowShown = nil  -- bearing the arrow is drawn at now
 
 local targetSextant = nil
 local targetName = nil
@@ -233,7 +235,7 @@ function tracking.Stop()
 	targetYMap = nil
 	currentTrackedType = nil
 	currentNextButtonCallback = nil
-	lastArrowDir = ""
+	arrowTarget = nil
 	teleportPlan = nil
 	teleportPlanOriginRegion = nil
 	inventoryRecountPending = false
@@ -324,16 +326,73 @@ end
 
 
 
-local function updateNavArrow(direction)
-	if TRACK_WINDOW == nil or TRACK_WINDOW.arrow == nil or direction == nil then
+-- The arrow is one north-pointing picture (images/arrows/n.png) turned with SetRotation,
+-- not one picture per 16-point direction. An image drawable rotated by `arg` degrees
+-- (about its centre) points at (180 - arg): 0 points down and larger values turn it
+-- counterclockwise (found in game with the ArrowSpin test addon). So a bearing b
+-- (0 = up/north, clockwise) is passed as 180 - b.
+-- "here", "noidea" and "portal2" keep their own pictures, drawn upright.
+-- Tracking data refreshes every trackingPoll; between refreshes stepNavArrow eases the
+-- arrow toward the latest bearing every frame so it turns smoothly.
+local ARROW_TURN_RATE = 8 -- share of the remaining turn closed per second
+
+local function arrowRotation(bearing)
+	return (180 - bearing) % 360
+end
+
+local function setArrowTexture(name)
+	if name == arrowTexture then
 		return
 	end
-	if direction == lastArrowDir then
+	arrowTexture = name
+	TRACK_WINDOW.arrow:SetTexture(constants.folderPath.."images/arrows/" .. name .. ".png")
+end
+
+local function drawArrowAngle(bearing)
+	arrowShown = bearing % 360
+	TRACK_WINDOW.arrow:SetRotation(arrowRotation(arrowShown))
+end
+
+-- Shows one of the special pictures ("here", "noidea", "portal2") upright.
+local function showArrowSymbol(name)
+	if TRACK_WINDOW == nil or TRACK_WINDOW.arrow == nil then
 		return
 	end
-	lastArrowDir = direction
-	local arrowPath = constants.folderPath.."images/arrows/" .. direction .. ".png"
-	TRACK_WINDOW.arrow:SetTexture(arrowPath)
+	arrowTarget = nil
+	setArrowTexture(name)
+	if arrowShown ~= 0 then
+		drawArrowAngle(0)
+	end
+end
+
+-- Points the arrow at `bearing` (degrees, 0 = up, clockwise).
+local function pointNavArrow(bearing)
+	if TRACK_WINDOW == nil or TRACK_WINDOW.arrow == nil or bearing == nil then
+		return
+	end
+	if arrowTarget == nil then
+		-- Coming from a special picture (or a fresh start): jump straight there rather
+		-- than sweeping round from upright.
+		setArrowTexture("n")
+		drawArrowAngle(bearing)
+	end
+	arrowTarget = bearing % 360
+end
+
+-- Every frame: turn the arrow part of the way to arrowTarget, the short way round.
+local function stepNavArrow(dt)
+	if arrowTarget == nil or arrowShown == nil or TRACK_WINDOW == nil or not TRACK_WINDOW:IsVisible() then
+		return
+	end
+	local diff = (arrowTarget - arrowShown + 180) % 360 - 180
+	if math.abs(diff) < 0.5 then
+		if diff ~= 0 then
+			drawArrowAngle(arrowTarget)
+		end
+		return
+	end
+	local share = math.min(1, ARROW_TURN_RATE * (tonumber(dt) or 0) / 1000)
+	drawArrowAngle(arrowShown + diff * share)
 end
 
 -- Longer than this many chars, a "teleport: Region / Place" hint is split onto a
@@ -535,7 +594,7 @@ local function updateTrackingData()
 		TRACK_WINDOW.markNameLabel.style:SetFontSize(fontsize)
 		TRACK_WINDOW.markNameLabel.fontSize = fontsize
 	end
-	local navDir, _, _, _, relativeDir = gps.getNavigationText(targetSextant)
+	local navDir, _, _, bearing = gps.getNavigationText(targetSextant)
 	local line1, line2, isTeleport = tracking.GetDistanceDisplayText()
 	SetDistanceText(line1, line2)
 	local trend, strength = tracking.GetDistanceTrend()
@@ -545,16 +604,18 @@ local function updateTrackingData()
 	tracking.ApplyDistanceTrendColor(TRACK_WINDOW.distanceLabel, trend, strength)
 
 	if isTeleport then
-		updateNavArrow("portal2")
-	else
-		if settings.Get("trackingMode") == "Compass" then
-			updateNavArrow(navDir)
-		elseif settings.Get("trackingMode") == "Guide" then
-			if navDir == "here" then
-				updateNavArrow(navDir)
-			else
-				updateNavArrow(relativeDir)
-			end
+		showArrowSymbol("portal2")
+	elseif navDir == "here" or navDir == "noidea" then
+		showArrowSymbol(navDir)
+	elseif settings.Get("trackingMode") == "Compass" then
+		pointNavArrow(bearing)
+	elseif settings.Get("trackingMode") == "Guide" then
+		-- Up is the way the player faces: turn the bearing by the heading.
+		local heading = gps.GetPlayerHeading()
+		if heading == nil then
+			showArrowSymbol("noidea")
+		else
+			pointNavArrow(bearing - heading)
 		end
 	end
 end
@@ -794,6 +855,7 @@ function tracking.onUpdate(dt)
 	locationoutput.Update(dt)
 	throttledTrackingData(dt)
 	UpdateInventoryRecount(dt)
+	stepNavArrow(dt)
 end
 
 function tracking.OnLoad()
