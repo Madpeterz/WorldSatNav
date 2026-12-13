@@ -25,7 +25,7 @@ local settings = require("WorldSatNav/core/settings")
 local WorldSatNav = {
 	name = "WorldSatNav",
 	author = "Madpeter",
-	version = "1.7.1",
+	version = "1.7.2",
 	desc = "Im still not sure where to go"
 }
 

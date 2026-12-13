@@ -23,9 +23,9 @@ local currentBackgroundMode = nil -- "close" or "far", tracked to avoid redundan
 local smoothedRadius = nil
 local SMOOTHING_FACTOR = 0.12
 
--- In player-facing mode, angle = target bearing - player movement direction.
--- Movement direction is derived from tiny per-tick position deltas and is
--- noisy even walking dead straight, which rocks the dot left/right at a
+-- In player-facing mode, angle = target bearing - player heading (gps: the
+-- camera direction, or the movement direction when the camera cannot be used).
+-- The movement direction is noisy even walking dead straight, which rocks the dot left/right at a
 -- fixed radius. Smoothed as a scalar angle (not lerped sin/cos, which cuts
 -- a chord inside the circle and drags the dot toward the center mid-turn)
 -- by stepping toward the raw angle along the shortest wrap-safe direction,

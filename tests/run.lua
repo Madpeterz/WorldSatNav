@@ -30,6 +30,7 @@ local files = {
     "userdata",
     "listtable",
     "pathfinder",
+    "heading",
 }
 
 for _, name in ipairs(files) do

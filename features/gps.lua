@@ -5,12 +5,13 @@ local api = require("api")
 local coordinates = require("WorldSatNav/core/coordinates")
 local constants = require("WorldSatNav/core/constants")
 local helpers = require("WorldSatNav/helpers")
+local headingTracker = require("WorldSatNav/core/heading")
 
 local GPS = {}
 
 -- State (must be declared before functions that use them)
-local movementAnchor = nil -- Position the movement bearing is measured from
-local playerMovementDirection = nil -- Bearing in degrees (0-360)
+local playerMovementDirection = nil -- Player heading in degrees (0-360): camera first, movement fallback
+local headingSource = nil -- "camera", "movement" or nil
 local lastRelativeDirection = nil -- Track last direction for hysteresis
 local pendingDirection = nil -- Candidate direction waiting for confirmation
 local pendingDirectionCount = 0 -- How many consecutive times we've seen the candidate
@@ -149,45 +150,41 @@ local function getRelativeDirection(targetBearing, movementBearing)
 	return lastRelativeDirection or newDir
 end
 
--- Update player movement direction from position changes.
--- Uses world coordinates from api.Unit:UnitWorldPosition("player"): x = East,
--- y = North, z = Up, all in game-world meters. This is higher resolution and
--- updates faster than sextant lon/lat, giving a more stable movement bearing.
---
--- The bearing is taken from an anchor point to the current position, and only
--- once the player is MOVEMENT_ANCHOR_DISTANCE meters away from it. Measuring
--- over a longer baseline means the same position noise swings the angle by a
--- few degrees instead of tens (as it did with tiny per-tick steps).
-local MOVEMENT_ANCHOR_DISTANCE = 1.5  -- meters
-local TELEPORT_DISTANCE = 500         -- meters; a jump this large cannot be normal movement
+-- Player heading (see core/heading.lua): the camera's direction, read with
+-- X2Util:ConvertWorldToScreen, or the movement direction when the camera cannot be
+-- read or is detached from the character (left-mouse freelook while moving).
+-- World coordinates from api.Unit:UnitWorldPosition("player"): x = East, y = North, z = Up.
 
-local function updateMovementDirection(x, y)
-	if x == nil or y == nil then
-		return
+-- X2Util:ConvertWorldToScreen(x, y, z) -> screenX, screenY, distance. Tries both call
+-- styles once, then keeps the one that worked; nil when X2Util is not there.
+local projectStyle = nil
+local function projectToScreen(x, y, z)
+	if X2Util == nil or X2Util.ConvertWorldToScreen == nil then
+		return nil
 	end
-	if movementAnchor == nil then
-		movementAnchor = {x = x, y = y}
-		return
+	if projectStyle ~= "dot" then
+		local ok, sx, sy, d = pcall(function()
+			return X2Util:ConvertWorldToScreen(x, y, z)
+		end)
+		if ok and tonumber(d) then
+			projectStyle = "colon"
+			return sx, sy, d
+		end
+		if projectStyle == "colon" then
+			return nil
+		end
 	end
-
-	-- Displacement from the anchor (meters)
-	local eastDiff  = x - movementAnchor.x
-	local northDiff = y - movementAnchor.y
-	local distSq = eastDiff * eastDiff + northDiff * northDiff
-
-	-- Teleport: reset instead of producing a nonsense bearing.
-	if distSq > TELEPORT_DISTANCE * TELEPORT_DISTANCE then
-		movementAnchor = {x = x, y = y}
-		playerMovementDirection = nil
-		return
+	local ok, sx, sy, d = pcall(function()
+		return X2Util.ConvertWorldToScreen(x, y, z)
+	end)
+	if ok and tonumber(d) then
+		projectStyle = "dot"
+		return sx, sy, d
 	end
-
-	if distSq >= MOVEMENT_ANCHOR_DISTANCE * MOVEMENT_ANCHOR_DISTANCE then
-		playerMovementDirection = bearingDeg(eastDiff, northDiff)
-		movementAnchor = {x = x, y = y}
-	end
-	-- Until the player has moved far enough, keep the previous direction
+	return nil
 end
+
+local tracker = headingTracker.New({ project = projectToScreen })
 
 -- Calculate GPS guidance text showing direction and distance
 local function getGPSGuideText(targetSextant)
@@ -262,10 +259,10 @@ local function getGPSGuideText(targetSextant)
 	return compassDir, distance, distanceScale, bearing, relativeDir
 end
 
---- Update player movement direction (should be called regularly)
+--- Update the player heading (should be called regularly)
 function GPS.updateMovementTracking()
-	local x, y = api.Unit:UnitWorldPosition("player")
-	updateMovementDirection(x, y)
+	local x, y, z = api.Unit:UnitWorldPosition("player")
+	playerMovementDirection, headingSource = tracker:Update(x, y, z)
 end
 
 --- Get formatted navigation text showing direction and distance to target
@@ -282,10 +279,21 @@ function GPS.getNavigationText(targetSextant)
 	return compassDir, distance, distanceScale, bearing, relativeDir
 end
 
---- Get the player's current movement direction in degrees (0-360, North = 0)
--- @return number bearing in degrees or nil if not enough movement data
+--- Get the player's heading in degrees (0-360, North = 0): the camera direction when it
+-- can be read and follows the character, otherwise the movement direction.
+-- (Kept under its old name: radar and tracking use it.)
+-- @return number bearing in degrees or nil if neither is known yet
 function GPS.GetPlayerMovementDirection()
 	return playerMovementDirection
+end
+
+--- Same as GetPlayerMovementDirection.
+GPS.GetPlayerHeading = GPS.GetPlayerMovementDirection
+
+--- Where the heading came from.
+-- @return string "camera", "movement" or nil
+function GPS.GetHeadingSource()
+	return headingSource
 end
 
 --- Get the player's movement direction as a compass string
