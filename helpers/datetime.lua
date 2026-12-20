@@ -205,9 +205,13 @@ function datetime.GetCurrentTimestamp()
     return nil
 end
 
--- Seconds since the addon loaded, summed from frame deltas. No engine call, and small
--- enough to stay exact in the engine's 32-bit numbers: for cache ages and the like.
+-- Whole seconds since the addon loaded, summed from frame deltas, with no engine call:
+-- for cache ages and the like. Engine numbers are 32-bit floats, so adding a frame's
+-- fraction of a second to a big total stops working after a few days. Instead the
+-- fractions build up in uptimeFraction (always under 1) and only whole seconds are
+-- added to uptimeSeconds, which stays exact for about 194 days.
 local uptimeSeconds = 0
+local uptimeFraction = 0
 
 function datetime.GetUptimeSeconds()
     return uptimeSeconds
@@ -220,7 +224,12 @@ function datetime.AdvanceCurrentTimestamp(dt)
         return
     end
     if deltaMsec > 0 then
-        uptimeSeconds = uptimeSeconds + (deltaMsec / 1000)
+        uptimeFraction = uptimeFraction + (deltaMsec / 1000)
+        if uptimeFraction >= 1 then
+            local whole = math.floor(uptimeFraction)
+            uptimeSeconds = uptimeSeconds + whole
+            uptimeFraction = uptimeFraction - whole
+        end
     end
 
     if clockState.base == nil then

@@ -11,12 +11,21 @@ local api = require("api")
 
 local playerpos = {}
 
+-- The frame counter wraps at FRAME_WRAP: engine numbers are 32-bit floats, so an
+-- ever-growing counter would stop changing after 2^24 frames (~3 days at 60 fps).
+local FRAME_WRAP = 1000
+
 local frame = 0
 local cachedFrame = -1
 local cached = nil
 
 function playerpos.NextFrame()
 	frame = frame + 1
+	if frame >= FRAME_WRAP then
+		frame = 0
+		-- A position cached before the wrap must not match a later frame number.
+		cachedFrame = -1
+	end
 end
 
 function playerpos.Get()
