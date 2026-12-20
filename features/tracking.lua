@@ -1,5 +1,6 @@
 local api = require("api")
 local coordinates = require("WorldSatNav/core/coordinates")
+local playerpos = require("WorldSatNav/core/playerpos")
 local constants = require("WorldSatNav/core/constants")
 local helpers = require("WorldSatNav/helpers")
 local settings = require("WorldSatNav/core/settings")
@@ -30,6 +31,13 @@ local currentTrackedType = nil
 local INVENTORY_RECOUNT_DEBOUNCE = 400
 local inventoryRecountPending = false
 local inventoryRecountElapsed = 0
+
+-- Cached "any treasure map left in the target's region" for the Show button
+-- (see updateTrackingData). Dirty when the bag or the target changes.
+local MAPS_REMAINING_RECHECK = 3000
+local mapsRemainingValue = false
+local mapsRemainingDirty = true
+local mapsRemainingAge = 0
 
 local currentNextButtonCallback = nil
 local EVENT_NEXT_MAP = eventtopics.topics.tracking.nextMap
@@ -117,7 +125,7 @@ function tracking.GetDistanceTrend()
 	if targetSextant == nil then
 		return "neutral", 0
 	end
-	local liveM = MetersBetweenSextants(api.Map:GetPlayerSextants(), targetSextant)
+	local liveM = MetersBetweenSextants(playerpos.Get(), targetSextant)
 	if liveM == nil then
 		return "neutral", 0
 	end
@@ -229,6 +237,7 @@ end
 -- Fully stop tracking: clear the tracked point and hide the window entirely,
 -- rather than leaving a stale target with dead Next/Show buttons.
 function tracking.Stop()
+	gps.SetActive(false)
 	targetSextant = nil
 	targetName = nil
 	targetXMap = nil
@@ -381,10 +390,16 @@ end
 
 -- Every frame: turn the arrow part of the way to arrowTarget, the short way round.
 local function stepNavArrow(dt)
-	if arrowTarget == nil or arrowShown == nil or TRACK_WINDOW == nil or not TRACK_WINDOW:IsVisible() then
+	if arrowTarget == nil or arrowShown == nil or TRACK_WINDOW == nil then
 		return
 	end
 	local diff = (arrowTarget - arrowShown + 180) % 360 - 180
+	if diff == 0 then
+		return -- already there: no need to ask the engine whether the window is up
+	end
+	if not TRACK_WINDOW:IsVisible() then
+		return
+	end
 	if math.abs(diff) < 0.5 then
 		if diff ~= 0 then
 			drawArrowAngle(arrowTarget)
@@ -399,6 +414,24 @@ end
 -- second line (distanceLabel2) at the " / " so it fits the fixed 335px window.
 local TELEPORT_HINT_WRAP_LEN = 24
 
+-- Label writers that skip the engine call when the value is already shown. The
+-- labels are only written through these, so the remembered value stays true.
+local function SetLabelText(label, text)
+	if label.shownText == text then
+		return
+	end
+	label.shownText = text
+	label:SetText(text)
+end
+
+local function SetLabelFontSize(label, size)
+	if label.shownFontSize == size then
+		return
+	end
+	label.shownFontSize = size
+	label.style:SetFontSize(size)
+end
+
 -- Sets the primary distance/hint line, and the optional wrapped second line.
 local function SetDistanceText(line1, line2)
 	if TRACK_WINDOW == nil or TRACK_WINDOW.distanceLabel == nil then
@@ -407,12 +440,16 @@ local function SetDistanceText(line1, line2)
 	local hasSecond = line2 ~= nil and line2 ~= ""
 	-- Wrapped hints run smaller so long place names still fit the window width.
 	local fontSize = hasSecond and 16 or 20
-	TRACK_WINDOW.distanceLabel:SetText(line1 or "")
-	TRACK_WINDOW.distanceLabel.style:SetFontSize(fontSize)
-	if TRACK_WINDOW.distanceLabel2 ~= nil then
-		TRACK_WINDOW.distanceLabel2:SetText(hasSecond and line2 or "")
-		TRACK_WINDOW.distanceLabel2.style:SetFontSize(fontSize)
-		TRACK_WINDOW.distanceLabel2:Show(hasSecond)
+	SetLabelText(TRACK_WINDOW.distanceLabel, line1 or "")
+	SetLabelFontSize(TRACK_WINDOW.distanceLabel, fontSize)
+	local label2 = TRACK_WINDOW.distanceLabel2
+	if label2 ~= nil then
+		SetLabelText(label2, hasSecond and line2 or "")
+		SetLabelFontSize(label2, fontSize)
+		if label2.shownVisible ~= hasSecond then
+			label2.shownVisible = hasSecond
+			label2:Show(hasSecond)
+		end
 	end
 end
 
@@ -438,7 +475,7 @@ local function EvaluateTeleportPlan()
 	if targetSextant == nil or not settings.Get("UseTeleportHint") then
 		return
 	end
-	local playerSextant = api.Map:GetPlayerSextants()
+	local playerSextant = playerpos.Get()
 	local directM = MetersBetweenSextants(playerSextant, targetSextant)
 	if directM == nil then
 		return
@@ -485,7 +522,7 @@ function tracking.GetDistanceDisplayText()
 	end
 
 	local _, regionNameTarget = regionmap.GetRegionForSextant(targetSextant)
-	local _, regionNamePlayer = regionmap.GetRegionForSextant(api.Map:GetPlayerSextants())
+	local _, regionNamePlayer = regionmap.GetRegionForSextant(playerpos.Get())
 
 	-- The teleport plan is only valid from the region it was computed in. Once the
 	-- player teleports (or walks) into a different region, retire it so tracking
@@ -506,7 +543,7 @@ function tracking.GetDistanceDisplayText()
 	-- comparing regions hid the hint for targets teleporting would still shorten.
 	local useTeleport = teleportPlan ~= nil
 	if useTeleport then
-		local liveDirectM = MetersBetweenSextants(api.Map:GetPlayerSextants(), targetSextant)
+		local liveDirectM = MetersBetweenSextants(playerpos.Get(), targetSextant)
 		if liveDirectM ~= nil and teleportPlan.poiToTargetM ~= nil then
 			-- Same break-even as EvaluateTeleportPlan: teleporting only wins when it
 			-- shaves more than the fixed teleport cost (~251m of walking) off the trip.
@@ -544,21 +581,29 @@ local function updateTrackingData()
 	if TRACK_WINDOW.showBtn ~= nil then
 		local showEnabled = settings.Get("EnableShowOnTracking")
 		if showEnabled and currentTrackedType == "Map" then
-			local hasMapsRemaining = false
-			helpers.iterateTreasureMaps(function(_, _, info)
-				if hasMapsRemaining then
-					return
-				end
-				local mapSextant = SextantFromInfo(info)
-				local mapRegionName = nil
-				if mapSextant ~= nil then
-					_, mapRegionName = regionmap.GetRegionForSextant(mapSextant)
-				end
-				if mapRegionName ~= nil and mapRegionName == regionNameTarget then
-					hasMapsRemaining = true
-				end
-			end)
-			if not hasMapsRemaining then
+			-- Reading the bag is ~150 engine calls: reuse the answer until the bag
+			-- changes or the target does, re-checking now and then in case a bag
+			-- event was missed.
+			if mapsRemainingDirty or mapsRemainingAge >= MAPS_REMAINING_RECHECK then
+				local hasMapsRemaining = false
+				helpers.iterateTreasureMaps(function(_, _, info)
+					if hasMapsRemaining then
+						return
+					end
+					local mapSextant = SextantFromInfo(info)
+					local mapRegionName = nil
+					if mapSextant ~= nil then
+						_, mapRegionName = regionmap.GetRegionForSextant(mapSextant)
+					end
+					if mapRegionName ~= nil and mapRegionName == regionNameTarget then
+						hasMapsRemaining = true
+					end
+				end)
+				mapsRemainingValue = hasMapsRemaining
+				mapsRemainingDirty = false
+				mapsRemainingAge = 0
+			end
+			if not mapsRemainingValue then
 				showEnabled = false
 			end
 		end
@@ -574,10 +619,7 @@ local function updateTrackingData()
 	if TRACK_WINDOW.markNameLabel == nil then
 		return -- label creation failed; nothing to draw into
 	end
-	if TRACK_WINDOW.markNameLabel:GetText() ~= targetName then
-		TRACK_WINDOW.markNameLabel:SetText(targetName)
-	end
-	TRACK_WINDOW.markNameLabel:SetText(targetName)
+	SetLabelText(TRACK_WINDOW.markNameLabel, targetName)
 	if TRACK_WINDOW.markNameLabel.fontSize == nil then
 		TRACK_WINDOW.markNameLabel.fontSize = 18
 	end
@@ -739,6 +781,8 @@ function tracking.setTargetGoto(sextant, name, ShowMapMarker, displayName)
 	targetName = displayName or name
 	currentTrackedType = name
 	ResetDistanceTrend()
+	mapsRemainingDirty = true
+	gps.SetActive(true)
 	ShowMapMarker = ShowMapMarker or false
 	if TRACK_WINDOW == nil then
 		helpers.DevLog("tracking window not initialized, cannot set target")
@@ -775,6 +819,7 @@ function tracking.setTargetGoto(sextant, name, ShowMapMarker, displayName)
 end
 
 function tracking.forceInventoryUpdateForTracking()
+	mapsRemainingDirty = true
 	if currentTrackedType ~= "Map" or targetSextant == nil then
 		return
 	end
@@ -800,7 +845,7 @@ local function RecountTrackedMaps()
 	local mapCount = 0
 	local mapGrade = nil
 	local mapsInRegion = 0
-	local _, playerRegionName = regionmap.GetRegionForSextant(api.Map:GetPlayerSextants())
+	local _, playerRegionName = regionmap.GetRegionForSextant(playerpos.Get())
 	helpers.iterateTreasureMaps(function(_, _, info)
 		local mapSextant = SextantFromInfo(info)
 		if mapSextant == nil then
@@ -852,6 +897,7 @@ end
 local throttledTrackingData = helpers.throttle(constants.timing.trackingPoll, updateTrackingData)
 function tracking.onUpdate(dt)
 	trendSinceStepS = trendSinceStepS + (tonumber(dt) or 0) / 1000
+	mapsRemainingAge = mapsRemainingAge + (tonumber(dt) or 0)
 	locationoutput.Update(dt)
 	throttledTrackingData(dt)
 	UpdateInventoryRecount(dt)

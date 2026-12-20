@@ -205,11 +205,22 @@ function datetime.GetCurrentTimestamp()
     return nil
 end
 
+-- Seconds since the addon loaded, summed from frame deltas. No engine call, and small
+-- enough to stay exact in the engine's 32-bit numbers: for cache ages and the like.
+local uptimeSeconds = 0
+
+function datetime.GetUptimeSeconds()
+    return uptimeSeconds
+end
+
 -- Smooths the one-second GetLocalTime between polls.
 function datetime.AdvanceCurrentTimestamp(dt)
     local deltaMsec = tonumber(dt)
     if deltaMsec == nil then
         return
+    end
+    if deltaMsec > 0 then
+        uptimeSeconds = uptimeSeconds + (deltaMsec / 1000)
     end
 
     if clockState.base == nil then

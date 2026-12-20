@@ -10,6 +10,7 @@ local alertwindow = {}
 
 local alertWindow = nil
 local activeAlert = nil
+local alertTickElapsed = 0 -- ms since the countdown was last advanced (see onUpdate)
 
 local function createAlertWindow(onCloseCallback, onTrackCallback)
     local window = api.Interface:CreateEmptyWindow("WORLD_MAP_ALERT_WINDOW")
@@ -87,6 +88,8 @@ local function applyAlertData(data)
     local remaining = tonumber(data.countdownSeconds)
     alertWindow.timeRemaining = remaining
     alertWindow.IsCountingUp = data.countUpTo5Minutes or false
+    alertWindow.shownCountdownText = nil
+    alertTickElapsed = 0
     if remaining == nil then
         alertWindow.countdownValue:SetText(data.countdownText or "?")
     else
@@ -145,14 +148,33 @@ local function handleTrackClick()
     alertwindow.HideAlert()
 end
 
+-- The countdown shows whole seconds, so it is advanced every ALERT_TICK ms (with
+-- the summed frame time) rather than every frame, and the label is only written
+-- when its text changes.
+local ALERT_TICK = 100
+
+local function setCountdownText(text)
+    if alertWindow.shownCountdownText == text then
+        return
+    end
+    alertWindow.shownCountdownText = text
+    alertWindow.countdownValue:SetText(text)
+end
+
 function alertwindow.onUpdate(dt)
-    if alertWindow == nil or alertWindow:IsVisible() == false then
+    if alertWindow == nil then
         return
     end
-    if alertWindow.timeRemaining == nil then
+    alertTickElapsed = alertTickElapsed + (tonumber(dt) or 0)
+    if alertTickElapsed < ALERT_TICK then
         return
     end
-    local deltaSeconds = (tonumber(dt) or 0) / 1000
+    local elapsedMs = alertTickElapsed
+    alertTickElapsed = 0
+    if alertWindow.timeRemaining == nil or alertWindow:IsVisible() == false then
+        return
+    end
+    local deltaSeconds = elapsedMs / 1000
     if alertWindow.IsCountingUp == true then
         local countUp = alertWindow.timeRemaining + deltaSeconds
         alertWindow.timeRemaining = countUp
@@ -161,18 +183,18 @@ function alertwindow.onUpdate(dt)
         if minutes >= 5 then
             alertwindow.HideAlert()
         else
-            alertWindow.countdownValue:SetText(string.format("%02d:%02d", minutes, seconds))
+            setCountdownText(string.format("%02d:%02d", minutes, seconds))
         end
     else
         local countdown = alertWindow.timeRemaining - deltaSeconds
         alertWindow.timeRemaining = countdown
         local endText = (activeAlert and activeAlert.countdownEndText) or "Starting soon!"
         if countdown <= 0 then
-            alertWindow.countdownValue:SetText(endText)
+            setCountdownText(endText)
         else
             local minutes = math.floor(countdown / 60)
             local seconds = math.floor(countdown % 60)
-            alertWindow.countdownValue:SetText(string.format("%02d:%02d", minutes, seconds))
+            setCountdownText(string.format("%02d:%02d", minutes, seconds))
         end
     end
 end

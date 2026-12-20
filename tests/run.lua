@@ -31,6 +31,7 @@ local files = {
     "listtable",
     "pathfinder",
     "heading",
+    "playerpos",
 }
 
 for _, name in ipairs(files) do

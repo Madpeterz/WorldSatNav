@@ -1,5 +1,6 @@
 local api = require("api")
 local coordinates = require("WorldSatNav/core/coordinates")
+local playerpos = require("WorldSatNav/core/playerpos")
 local constants = require("WorldSatNav/core/constants")
 local helpers = require("WorldSatNav/helpers")
 local settings = require("WorldSatNav/core/settings")
@@ -125,7 +126,7 @@ function radar.update(dt)
 		return
 	end
 
-	local playerSextant = api.Map:GetPlayerSextants()
+	local playerSextant = playerpos.Get()
 	local distanceM = MetersBetweenSextants(playerSextant, radarTargetSextant)
 	if distanceM == nil then
 		return
@@ -166,22 +167,32 @@ function radar.update(dt)
 	-- target.png is a WINDOW_SIZE-sized canvas with its dot pre-centered, so
 	-- shifting the whole image by (xOffset, yOffset) moves the embedded dot
 	-- from the circle's center to the correct on-screen spot.
-	RADAR_WINDOW.dot:RemoveAllAnchors()
-	RADAR_WINDOW.dot:AddAnchor("TOPLEFT", RADAR_WINDOW, xOffset, yOffset)
+	-- Re-anchoring is two engine calls; skip it once the smoothing has settled.
+	local dot = RADAR_WINDOW.dot
+	if dot.placedX == nil or math.abs(dot.placedX - xOffset) >= 0.05 or math.abs(dot.placedY - yOffset) >= 0.05 then
+		dot.placedX, dot.placedY = xOffset, yOffset
+		dot:RemoveAllAnchors()
+		dot:AddAnchor("TOPLEFT", RADAR_WINDOW, xOffset, yOffset)
+	end
 
 	if RADAR_WINDOW.distanceLabel ~= nil then
 		local line1, line2, isTeleport = tracking.GetDistanceDisplayText()
 		local trend, strength = tracking.GetDistanceTrend()
+		local text
 		if isTeleport then
-			local text = line1
+			text = line1
 			if line2 ~= nil and line2 ~= "" then
 				text = text .. " " .. line2
 			end
-			RADAR_WINDOW.distanceLabel:SetText(text)
 			trend = "neutral"
 		else
 			-- Same formatted distance as the tracker window (switches to km).
-			RADAR_WINDOW.distanceLabel:SetText("Distance: " .. line1)
+			text = "Distance: " .. line1
+		end
+		-- Only written when it changes: this runs every ~65ms.
+		if RADAR_WINDOW.distanceLabel.shownText ~= text then
+			RADAR_WINDOW.distanceLabel.shownText = text
+			RADAR_WINDOW.distanceLabel:SetText(text)
 		end
 		tracking.ApplyDistanceTrendColor(RADAR_WINDOW.distanceLabel, trend, strength)
 	end

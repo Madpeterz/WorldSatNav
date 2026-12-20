@@ -12,8 +12,14 @@ local treasuremaps = {}
 local BAG_POLL_INTERVAL = 100
 local bagIsVisible = false
 local bagPollElapsed = 0
-local lastBagSignature = nil
-local lastBagSignatureAge = 0
+local lastBagSignature = nil -- last bag scan seen while the map was open
+local lastScannedSignature = nil -- most recent bag scan
+local bagScanDue = false -- a debounced bag event asks for a rescan
+local bagScanAge = 0 -- ms since the last bag scan
+local mapWasVisible = false
+-- Fallback rescans in case a bag event was missed (ms).
+local BAG_SCAN_FALLBACK = 3000
+local BAG_SCAN_FALLBACK_BAG_OPEN = 1000
 local bagUpdatePending = false
 local bagUpdateDebounceElapsed = 0
 local BAG_UPDATE_DEBOUNCE = 300
@@ -327,47 +333,63 @@ function treasuremaps.handleBagUpdate()
 end
 
 function treasuremaps.onUpdate(dt)
-    bagPollElapsed = bagPollElapsed + dt
-    if bagPollElapsed < BAG_POLL_INTERVAL then
-        return
-    end
+	bagPollElapsed = bagPollElapsed + (tonumber(dt) or 0)
+	if bagPollElapsed < BAG_POLL_INTERVAL then
+		return
+	end
+	local elapsed = bagPollElapsed
 	bagPollElapsed = 0
 
-	-- Resolve pending bag-change events (debounced). This runs regardless of
-	-- whether the bag window is open, so consuming a treasure map while only the
-	-- world map is visible still refreshes the map icons.
-	if bagUpdatePending and lastBagSignature ~= nil then
-		bagUpdateDebounceElapsed = bagUpdateDebounceElapsed + BAG_POLL_INTERVAL
+	-- Bag-change events (debounced: a burst of BAG_UPDATE/REMOVED_ITEM ends in one
+	-- rescan once activity settles for BAG_UPDATE_DEBOUNCE ms).
+	if bagUpdatePending then
+		bagUpdateDebounceElapsed = bagUpdateDebounceElapsed + elapsed
 		if bagUpdateDebounceElapsed >= BAG_UPDATE_DEBOUNCE then
 			bagUpdatePending = false
 			bagUpdateDebounceElapsed = 0
-			lastBagSignature = nil
-			lastBagSignatureAge = 0
-			helpers.DevLog("Expired bag signature due to update (debounced)")
+			bagScanDue = true
+			helpers.DevLog("Bag rescan requested by bag update (debounced)")
 		end
 	end
 
-	local mapVisible = maprendering.MapUI:IsVisible()
-	bagIsVisible = CheckBagDisplayStatus()
+	local mapVisible = maprendering.MapUI ~= nil and maprendering.MapUI:IsVisible()
+	-- The bag-slot region overlay only makes sense while the bag window is open.
+	-- Normally it also requires the world map to be open, but the "Always show
+	-- regions" setting lets the labels stay on the bag slots regardless.
+	local alwaysShowRegions = settings.Get("AlwaysShowRegions") == true
+	if not mapVisible and not alwaysShowRegions then
+		-- Nothing to keep in sync: skip the bag window lookup entirely.
+		if bagWasVisible then
+			hideBagOverlay()
+		end
+		bagIsVisible = false
+		bagWasVisible = false
+		mapWasVisible = false
+		lastOverlaySignature = nil
+		return
+	end
 
-	-- Keep treasure-map icons on the world map in sync with inventory even when
-	-- the bag window itself is closed.
-	local currentSignature = nil
-	if mapVisible then
-		currentSignature = BuildBagSignature()
-		if currentSignature ~= nil then
-			if currentSignature == lastBagSignature then
-				lastBagSignatureAge = lastBagSignatureAge + BAG_POLL_INTERVAL
-				if lastBagSignatureAge > (BAG_POLL_INTERVAL * 500) then
-					lastBagSignature = nil
-					lastBagSignatureAge = 0
-					helpers.DevLog("Expired bag signature due to age")
-				end
-			else
-				lastBagSignature = currentSignature
-				lastBagSignatureAge = 0
-				helpers.DevLog("Bag content changed, new signature: " .. currentSignature)
-				if lastSentSignature ~= nil and currentSignature ~= lastSentSignature then
+	bagIsVisible = CheckBagDisplayStatus()
+	local mapOpened = mapVisible and not mapWasVisible
+	local bagOpened = bagIsVisible and not bagWasVisible
+	mapWasVisible = mapVisible
+
+	-- Reading every bag slot is ~150 engine calls, so the bag is rescanned when it
+	-- changes (bag events above), when the map or bag window opens, and otherwise
+	-- only on a slow fallback poll in case an event was missed.
+	bagScanAge = bagScanAge + elapsed
+	if mapVisible or bagIsVisible then
+		local fallback = bagIsVisible and BAG_SCAN_FALLBACK_BAG_OPEN or BAG_SCAN_FALLBACK
+		if bagScanDue or mapOpened or bagOpened or lastScannedSignature == nil or bagScanAge >= fallback then
+			bagScanDue = false
+			bagScanAge = 0
+			lastScannedSignature = BuildBagSignature()
+			-- Keep treasure-map icons on the world map in sync with inventory even
+			-- when the bag window itself is closed.
+			if mapVisible and lastScannedSignature ~= nil and lastScannedSignature ~= lastBagSignature then
+				lastBagSignature = lastScannedSignature
+				helpers.DevLog("Bag content changed, new signature: " .. lastScannedSignature)
+				if lastSentSignature ~= nil and lastScannedSignature ~= lastSentSignature then
 					helpers.DevLog("Requesting maps-mode redraw to update treasure map icons")
 					eventbus.TriggerEvent(eventtopics.topics.render.redrawMap, "maps")
 				end
@@ -375,12 +397,10 @@ function treasuremaps.onUpdate(dt)
 		end
 	end
 
-	-- The bag-slot region overlay only makes sense while the bag window is open.
-	-- Normally it also requires the world map to be open, but the "Always show
-	-- regions" setting lets the labels stay on the bag slots regardless.
-	local alwaysShowRegions = settings.Get("AlwaysShowRegions") == true
-	if bagIsVisible == false or (mapVisible == false and not alwaysShowRegions) then
-		hideBagOverlay()
+	if bagIsVisible == false then
+		if bagWasVisible then
+			hideBagOverlay()
+		end
 		bagWasVisible = false
 		lastOverlaySignature = nil
 		return
@@ -388,10 +408,9 @@ function treasuremaps.onUpdate(dt)
 	FlashModeTick()
 	-- Only rebuild the bag-slot overlays when the bag was just opened or its
 	-- treasure-map contents changed; rebuilding every poll tick is wasteful.
-	local overlaySignature = currentSignature or BuildBagSignature()
-	if bagWasVisible == false or overlaySignature ~= lastOverlaySignature then
+	if bagWasVisible == false or lastScannedSignature ~= lastOverlaySignature then
 		showBagOverlay()
-		lastOverlaySignature = overlaySignature
+		lastOverlaySignature = lastScannedSignature
 	end
 	bagWasVisible = true
 end

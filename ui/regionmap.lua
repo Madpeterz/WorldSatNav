@@ -1534,11 +1534,9 @@ local function sweepShapeCache(now)
 end
 
 local function getShapeAt(x, y)
-    local now = tonumber(helpers.GetCurrentTimestamp())
-    if now == nil then
-        -- No usable clock: skip caching so a bad timestamp can't pin stale data.
-        return computeShapeAt(x, y)
-    end
+    -- Uptime, not the game clock: reading the clock is an engine call, and this runs
+    -- for every region lookup.
+    local now = helpers.GetUptimeSeconds()
 
     local key = math.floor(x) .. "," .. math.floor(y)
     local entry = shapeCache[key]

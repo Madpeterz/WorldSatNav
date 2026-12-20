@@ -6,6 +6,7 @@ local settingsModule = require("WorldSatNav/core/settings")
 local eventbus = require("WorldSatNav/core/eventbus")
 local eventtopics = require("WorldSatNav/core/eventtopics")
 local coordinates = require("WorldSatNav/core/coordinates")
+local playerpos = require("WorldSatNav/core/playerpos")
 local configui = require("WorldSatNav/ui/configui")
 local maprendering = {}
 
@@ -1020,7 +1021,7 @@ local cachedPosition = nil
 --- Get the current player position as sextant coordinates
 -- @return table sextant coordinate structure with longitude, latitude, deg_long, min_long, sec_long, deg_lat, min_lat, sec_lat
 GetCurrentPosition = function()
-	local raw = api.Map:GetPlayerSextants()
+	local raw = playerpos.Get()
 	if raw == nil then
 		return nil
 	end

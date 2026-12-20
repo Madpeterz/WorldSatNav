@@ -21,6 +21,7 @@ local sound = require("WorldSatNav/helpers/sound")
 local eventbus = require("WorldSatNav/core/eventbus")
 local eventtopics = require("WorldSatNav/core/eventtopics")
 local settings = require("WorldSatNav/core/settings")
+local playerpos = require("WorldSatNav/core/playerpos")
 
 local WorldSatNav = {
 	name = "WorldSatNav",
@@ -86,6 +87,7 @@ local function OnLoad()
 		{ "events pump", function() eventbus.ProcessDeferredEvents() end },
 	}
 	api.On("UPDATE", function(dt)
+		playerpos.NextFrame()
 		for i = 1, #updateSteps do
 			safeStep(updateSteps[i][1], updateSteps[i][2], dt)
 		end

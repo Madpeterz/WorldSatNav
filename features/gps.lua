@@ -3,6 +3,7 @@
 
 local api = require("api")
 local coordinates = require("WorldSatNav/core/coordinates")
+local playerpos = require("WorldSatNav/core/playerpos")
 local constants = require("WorldSatNav/core/constants")
 local helpers = require("WorldSatNav/helpers")
 local headingTracker = require("WorldSatNav/core/heading")
@@ -194,7 +195,7 @@ local function getGPSGuideText(targetSextant)
 		return "noidea", 0, "m", 0, nil
 	end
 
-	local playerSextant = api.Map:GetPlayerSextants()
+	local playerSextant = playerpos.Get()
 	local playerLon, playerLat = sextantToLonLat(playerSextant)
 	local targetLon, targetLat = sextantToLonLat(targetSextant)
 	if playerLon == nil or playerLat == nil or targetLon == nil or targetLat == nil then
@@ -318,7 +319,36 @@ function GPS.GetRelativeDirectionToTarget(targetSextant)
 	return relativeDir
 end
 
+-- Heading is only read while something is tracked (radar dot, tracker arrow), and
+-- reading it costs five engine calls per update, so the tracker sleeps otherwise.
+local active = false
+
+--- Start or stop heading updates. tracking.lua turns them on when a target is set and
+-- off when tracking stops. Waking up starts afresh (an old anchor would give one
+-- bogus movement bearing) and reads the heading at once, so it is ready for the
+-- caller's first draw.
+function GPS.SetActive(enabled)
+	enabled = enabled == true
+	if enabled == active then
+		return
+	end
+	active = enabled
+	tracker:Reset()
+	playerMovementDirection, headingSource = nil, nil
+	lastRelativeDirection, pendingDirection, pendingDirectionCount = nil, nil, 0
+	if active then
+		GPS.updateMovementTracking()
+	end
+end
+
+function GPS.IsActive()
+	return active
+end
+
 GPS.onUpdate = helpers.throttle(constants.timing.fastPoll, function()
+	if not active then
+		return
+	end
 	GPS.updateMovementTracking()
 end)
 
