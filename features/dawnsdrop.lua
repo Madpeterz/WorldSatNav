@@ -289,17 +289,19 @@ local FACTION_SIDE = {
 	["dreamwalker exiles"] = "west", -- Elves (alt spelling)
 	["queen's crown"]      = "west", -- Nuians
 	["andelph"]            = "west", -- Dwarves
+	["followers of twilight"] = "west",
 	-- Haranya (East)
 	["west ishvara"]       = "east", -- Harani (in-game spelling)
 	["west ishvaran"]      = "east", -- Harani (alt spelling)
 	["wandering winds"]    = "east", -- Firran
 	["repentant shadows"]  = "east", -- Warborn
+	["guardians of dawn"]  = "east",
 }
 
 -- Substring fallbacks, in case GetFactionName returns a variant spelling.
 local FACTION_SIDE_HINTS = {
-	{ "exile", "west" }, { "queen", "west" }, { "andelph", "west" }, { "nuia", "west" },
-	{ "ishvara", "east" }, { "wandering wind", "east" }, { "repentant", "east" }, { "haranya", "east" },
+	{ "exile", "west" }, { "queen", "west" }, { "andelph", "west" }, { "nuia", "west" }, { "twilight", "west" },
+	{ "ishvara", "east" }, { "wandering wind", "east" }, { "repentant", "east" }, { "haranya", "east" }, { "guardians of dawn", "east" },
 }
 
 -- Maps the player's faction to a POI side key: "west" (Nuia) or "east" (Haranya).

@@ -26,7 +26,7 @@ local playerpos = require("WorldSatNav/core/playerpos")
 local WorldSatNav = {
 	name = "WorldSatNav",
 	author = "Madpeter",
-	version = "1.7.4",
+	version = "1.7.5",
 	desc = "Im still not sure where to go"
 }
 
