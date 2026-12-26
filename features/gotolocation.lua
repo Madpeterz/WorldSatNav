@@ -11,6 +11,8 @@ local GOTO_TARGET_TEXT = ""
 
 local DEFAULT_LABEL = "Destination"
 local DEFAULT_HINT = "00°00'00\" (NS), 00°00'00\" (EW)"
+-- Fits the narrower box in the side panel; what is typed has the same format.
+local PANEL_HINT = "0°0'0\" N, 0°0'0\" E"
 local DEFAULT_BUTTON = "Go"
 local IMPORT_LABEL = "Import via sharecode"
 local IMPORT_HINT = "ShareCode|Here"
@@ -69,12 +71,12 @@ local function ResetToGotoMode()
 			gotoLocationWindow.textinput.label:SetText(DEFAULT_LABEL)
 		end
 		if gotoLocationWindow.textinput.CreateGuideText ~= nil then
-			gotoLocationWindow.textinput:CreateGuideText("  "..DEFAULT_HINT, ALIGN_LEFT)
+			gotoLocationWindow.textinput:CreateGuideText("  "..(gotoLocationWindow.defaultHint or DEFAULT_HINT), ALIGN_LEFT)
 		end
 	end
 	if gotoLocationWindow.submit ~= nil then
 		gotoLocationWindow.submit:SetText(DEFAULT_BUTTON)
-		gotoLocationWindow.submit:Show(true)
+		gotoLocationWindow:SetShown(gotoLocationWindow.submit, true)
 	end
 end
 
@@ -123,24 +125,51 @@ local function CreateUI(parent, width, height)
     width = width or 500
     height = height or 500
     GOTO_TARGET_TEXT = ""
-    local window = api.Interface:CreateEmptyWindow("gotoLocationWindow", parent)
-    local gotoWindowHeight = 50 * settingsModule.Get("uiDrawScale")
-    local gotoWindowWidth = 260*settingsModule.Get("uiDrawScale")
-    window:SetExtent(gotoWindowWidth, gotoWindowHeight)
-    window:AddAnchor("TOPLEFT", parent, 0, height)
-    window.Background = window:CreateImageDrawable("gotoBackground", "background")
-    window:Show(false)
-	window.Background:SetExtent(gotoWindowWidth, gotoWindowHeight)
-	window.Background:AddAnchor("TOPLEFT", window, "TOPLEFT", 0, 0)
-	window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
+    local uiScale = settingsModule.Get("uiDrawScale")
+    local window = helpers.CreateWidgetGroup()
+    window.Background = parent:CreateImageDrawable("gotoBackground", "background")
+    window.Background:SetExtent(260 * uiScale, 50 * uiScale)
+    window.Background:AddAnchor("TOPLEFT", parent, "TOPLEFT", 0, height)
+    window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
     window.Background:SetColor(1,1,1,0.9)
-	window.Background:Show(true)
-		window.textinput = helpers.createTextInput("textinput", window, 10, 0, 175, 20, DEFAULT_HINT, GOTO_MAX_TEXT_LENGTH, DEFAULT_LABEL, function(text)
-		GOTO_TARGET_TEXT = text
-		helpers.DevLog("gotoTarget set to " .. tostring(GOTO_TARGET_TEXT))
+    window.textinput = helpers.createTextInput("textinput", parent, 10, 0, 175, 20, DEFAULT_HINT, GOTO_MAX_TEXT_LENGTH, DEFAULT_LABEL, function(text)
+        GOTO_TARGET_TEXT = text
+        helpers.DevLog("gotoTarget set to " .. tostring(GOTO_TARGET_TEXT))
     end)
-    local gobuttonXoffset = (10*settingsModule.Get("uiDrawScale")) + (175 * settingsModule.Get("uiDrawScale"))
-    window.submit = helpers.createButton("submitgoto", window, DEFAULT_BUTTON, gobuttonXoffset, 12 * settingsModule.Get("uiDrawScale"))
+    window.submit = helpers.createButton("submitgoto", parent, DEFAULT_BUTTON, 0, 0)
+    window:SetShown(window.textinput, true)
+    window:SetShown(window.textinput.label, true)
+    window:SetShown(window.submit, true)
+
+	-- A bar under the main window, or a box in the side panel when its layout has one.
+	function window.PlaceForLayout()
+		local slot = parent.panelSlot
+		local inPanel = type(slot) == "table"
+		local label, input, submit = window.textinput.label, window.textinput, window.submit
+		label:RemoveAllAnchors()
+		input:RemoveAllAnchors()
+		submit:RemoveAllAnchors()
+		if inPanel then
+			-- Sextants are long: use the panel's margins too.
+			local margin = 8
+			local x, y, width = (slot.x - margin) * uiScale, slot.y * uiScale, (slot.width + (margin * 2)) * uiScale
+			label:AddAnchor("TOPLEFT", parent, slot.x * uiScale, y)
+			input:SetExtent(width, 22 * uiScale)
+			input:AddAnchor("TOPLEFT", parent, x, y + (24 * uiScale))
+			submit:AddAnchor("TOP", input, "BOTTOM", 0, 6 * uiScale)
+		else
+			label:AddAnchor("TOPLEFT", parent, 10 * uiScale, height)
+			input:SetExtent(175 * uiScale, 20 * uiScale)
+			input:AddAnchor("TOPLEFT", parent, 10 * uiScale, height + (20 * uiScale))
+			submit:AddAnchor("TOPLEFT", parent, 185 * uiScale, height + (12 * uiScale))
+		end
+		window.defaultHint = inPanel and PANEL_HINT or DEFAULT_HINT
+		if currentMode == "goto" and input.CreateGuideText ~= nil then
+			input:CreateGuideText("  "..window.defaultHint, ALIGN_LEFT)
+		end
+		window:SetShown(window.Background, not inPanel)
+	end
+	window.PlaceForLayout()
 	return window
 end
 
@@ -201,7 +230,7 @@ function gotoLocation.OpenImportSharecode(onSubmit)
     end
     if gotoLocationWindow.submit ~= nil then
         gotoLocationWindow.submit:SetText(IMPORT_BUTTON)
-        gotoLocationWindow.submit:Show(true)
+        gotoLocationWindow:SetShown(gotoLocationWindow.submit, true)
     end
     gotoLocationWindow:Show(true)
 end
@@ -222,7 +251,7 @@ function gotoLocation.OpenExportSharecode(shareCode)
         end
     end
     if gotoLocationWindow.submit ~= nil then
-        gotoLocationWindow.submit:Show(false)
+        gotoLocationWindow:SetShown(gotoLocationWindow.submit, false)
     end
     gotoLocationWindow:Show(true)
 end
@@ -236,8 +265,6 @@ local function MainUIReady(MainUI)
 	local height = MainUI:GetHeight()
     gotoLocationWindow = CreateUI(MainUI, width, height)
 	gotoLocationWindow.submit:SetHandler("OnClick", CLOSE_GOTO_WINDOW)
-	gotoLocationWindow:SetHandler("OnClose", CLOSE_GOTO_WINDOW)
-	gotoLocationWindow:SetHandler("OnCloseByEsc", CLOSE_GOTO_WINDOW)
 end
 
 local function OnModeChanged(mode)
@@ -253,6 +280,11 @@ end
 
 function gotoLocation.OnLoad()
 	eventbus.WatchEvent(eventtopics.topics.UI.MainUILoaded, MainUIReady, "gotoLocation")
+	eventbus.WatchEvent(eventtopics.topics.UI.layoutApplied, function()
+		if gotoLocationWindow ~= nil then
+			gotoLocationWindow.PlaceForLayout()
+		end
+	end, "gotoLocation")
 	eventbus.WatchEvent(eventtopics.topics.UI.toggleGoto, gotoLocation.ToggleUI, "gotoLocation")
 	eventbus.WatchEvent(eventtopics.topics.UI.closeGoto, gotoLocation.CloseIfOpen, "gotoLocation")
 	eventbus.WatchEvent(eventtopics.topics.UI.openImportSharecode, gotoLocation.OpenImportSharecode, "gotoLocation")
@@ -264,13 +296,8 @@ function gotoLocation.OnLoad()
 end
 
 function gotoLocation.OnUnload()
-	if gotoLocationWindow ~= nil then
-		if gotoLocationWindow:IsVisible() then
-			gotoLocationWindow:Show(false)
-		end
-		api.Interface:Free(gotoLocationWindow)
-		gotoLocationWindow = nil
-	end
+	-- Made of children of the map window, which maprendering.OnUnload has freed.
+	gotoLocationWindow = nil
 end
 
 

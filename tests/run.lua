@@ -32,6 +32,7 @@ local files = {
     "pathfinder",
     "heading",
     "playerpos",
+    "maplayout",
 }
 
 for _, name in ipairs(files) do

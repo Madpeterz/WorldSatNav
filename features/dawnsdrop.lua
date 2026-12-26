@@ -273,11 +273,11 @@ local function PopulateTypeComboBox(task)
 	end
 	local items = GetTypeComboItems(task)
 	if items == nil then
-		dawnsdropWindow.typeCombo:Show(false)
+		dawnsdropWindow:SetShown(dawnsdropWindow.typeCombo, false)
 		return
 	end
 	dawnsdropWindow.typeCombo.dropdownItem = items
-	dawnsdropWindow.typeCombo:Show(true)
+	dawnsdropWindow:SetShown(dawnsdropWindow.typeCombo, true)
 	dawnsdropWindow.typeCombo:Select(1)
 end
 
@@ -666,19 +666,15 @@ local function CreateUI(parent, width, height)
 	local comboHeight = 29 * uiScale
 	local comboWidth = (windowWidth - (sideMargin * 2) - arrowWidth) / 2
 
-	local window = api.Interface:CreateEmptyWindow("dawnsdropWindow", parent)
-	window:SetExtent(windowWidth, windowHeight)
-	window:AddAnchor("TOPLEFT", parent, 0, height)
-	window.Background = window:CreateImageDrawable("dawnsdropBackground", "background")
+	local window = helpers.CreateWidgetGroup()
+	window.Background = parent:CreateImageDrawable("dawnsdropBackground", "background")
 	window.Background:SetExtent(windowWidth, windowHeight)
-	window.Background:AddAnchor("TOPLEFT", window, "TOPLEFT", 0, 0)
+	window.Background:AddAnchor("TOPLEFT", parent, "TOPLEFT", 0, height)
 	window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
 	window.Background:SetColor(1, 1, 1, 0.9)
-	window.Background:Show(true)
-	window:Show(false)
 
 	local taskNames = GetTaskNames()
-	window.taskCombo = helpers.CreateComboBox(window, taskNames, sideMargin, rowY, comboWidth, comboHeight, false, FONT_COLOR.BLACK, taskNames[1], nil, "dawnsdropTaskCombo")
+	window.taskCombo = helpers.CreateComboBox(parent, taskNames, sideMargin, rowY, comboWidth, comboHeight, false, FONT_COLOR.BLACK, taskNames[1], nil, "dawnsdropTaskCombo")
 	local originalTaskSelect = window.taskCombo.Select
 	function window.taskCombo:Select(index)
 		originalTaskSelect(self, index)
@@ -686,11 +682,38 @@ local function CreateUI(parent, width, height)
 	end
 
 	local arrowX = sideMargin + comboWidth
-	window.typeArrow = helpers.createLabel("dawnsdropTypeArrow", window, TYPE_LABEL, arrowX, rowY + (comboHeight / 4), 14, false, FONT_COLOR.BLACK)
+	window.typeArrow = helpers.createLabel("dawnsdropTypeArrow", parent, TYPE_LABEL, 0, 0, 14, false, FONT_COLOR.BLACK)
 
 	local typeComboX = arrowX + arrowWidth
-	window.typeCombo = helpers.CreateComboBox(window, {}, typeComboX, rowY, comboWidth, comboHeight, false, FONT_COLOR.BLACK, nil, nil, "dawnsdropTypeCombo")
-	window.typeCombo:Show(false)
+	window.typeCombo = helpers.CreateComboBox(parent, {}, typeComboX, rowY, comboWidth, comboHeight, false, FONT_COLOR.BLACK, nil, nil, "dawnsdropTypeCombo")
+	window:SetShown(window.taskCombo, true)
+	window:SetShown(window.typeCombo, false) -- until it has items
+
+	-- Two boxes side by side in a bar under the window, or stacked in the side panel
+	-- when the main window's layout has one.
+	function window.PlaceForLayout()
+		local slot = parent.panelSlot
+		local inPanel = type(slot) == "table"
+		window.taskCombo:RemoveAllAnchors()
+		window.typeCombo:RemoveAllAnchors()
+		window.typeArrow:RemoveAllAnchors()
+		window.typeArrow:AddAnchor("TOPLEFT", parent, arrowX, height + rowY + (comboHeight / 4))
+		if inPanel then
+			local slotX, slotY, slotWidth = slot.x * uiScale, slot.y * uiScale, slot.width * uiScale
+			window.taskCombo:SetExtent(slotWidth, comboHeight)
+			window.taskCombo:AddAnchor("TOPLEFT", parent, slotX, slotY)
+			window.typeCombo:SetExtent(slotWidth, comboHeight)
+			window.typeCombo:AddAnchor("TOPLEFT", parent, slotX, slotY + comboHeight + (rowY / 2))
+		else
+			window.taskCombo:SetExtent(comboWidth, comboHeight)
+			window.taskCombo:AddAnchor("TOPLEFT", parent, sideMargin, height + rowY)
+			window.typeCombo:SetExtent(comboWidth, comboHeight)
+			window.typeCombo:AddAnchor("TOPLEFT", parent, typeComboX, height + rowY)
+		end
+		window:SetShown(window.Background, not inPanel)
+		window:SetShown(window.typeArrow, not inPanel)
+	end
+	window.PlaceForLayout()
 	local originalTypeSelect = window.typeCombo.Select
 	function window.typeCombo:Select(index)
 		originalTypeSelect(self, index)
@@ -834,7 +857,7 @@ local function MainUIReady(MainUI)
 		helpers.DevLog("MainUIReady event triggered but MainUI is nil")
 		return
 	end
-	local width = MainUI:GetWidth()
+	local width = MainUI.contentWidth or MainUI:GetWidth()
 	local height = MainUI:GetHeight()
 	dawnsdropWindow = CreateUI(MainUI, width, height)
 	CreateDevModeButtons(MainUI)
@@ -986,6 +1009,11 @@ function dawnsdrop.OnLoad()
 	eventbus.WatchEvent(eventtopics.topics.UI.close, dawnsdrop.HideUI, "dawnsdrop")
 	eventbus.WatchEvent(eventtopics.topics.render.config, dawnsdrop.HideUI, "dawnsdrop")
 	eventbus.WatchEvent(eventtopics.topics.render.dawnsdrop, dawnsdrop.RequestDawnsDropForRender, "dawnsdrop")
+	eventbus.WatchEvent(eventtopics.topics.UI.layoutApplied, function()
+		if dawnsdropWindow ~= nil then
+			dawnsdropWindow.PlaceForLayout()
+		end
+	end, "dawnsdrop")
 	eventbus.WatchEvent(eventtopics.topics.dawnsdrop.mapClick, OnMapClicked, "dawnsdrop")
 	eventbus.WatchEvent(eventtopics.topics.dawnsdrop.refresh, RerenderCurrentSelection, "dawnsdrop")
 	eventbus.WatchEvent(eventtopics.topics.dawnsdrop.selectBySextant, dawnsdrop.SelectGuidedBySextant, "dawnsdrop")
@@ -993,13 +1021,8 @@ function dawnsdrop.OnLoad()
 end
 
 function dawnsdrop.OnUnload()
-	if dawnsdropWindow ~= nil then
-		if dawnsdropWindow:IsVisible() then
-			dawnsdropWindow:Show(false)
-		end
-		api.Interface:Free(dawnsdropWindow)
-		dawnsdropWindow = nil
-	end
+	-- Made of children of the map window, which maprendering.OnUnload has freed.
+	dawnsdropWindow = nil
 end
 
 return dawnsdrop

@@ -43,16 +43,7 @@ function demos.ShowDemoWindow()
 	eventbus.TriggerEvent(eventtopics.topics.UI.forcedUIMode, "demos")
 end
 
-local function setDemoWindowUIStatue(status)
-	if demoWindow == nil then
-		helpers.DevLog("Demo window not initialized yet")
-		return
-	end
-	if demoWindow.demo == nil then
-		helpers.DevLog("Demo window controls not initialized yet")
-		return
-	end
-
+local function demoFormElements()
 	local elements = {}
 	local function addElement(element)
 		if element ~= nil then
@@ -74,8 +65,20 @@ local function setDemoWindowUIStatue(status)
 	addElement(demoWindow.demo.userClockLabel)
 	addElement(demoWindow.demo.CreateButton)
 	addElement(demoWindow.demo.AutoButton)
+	return elements
+end
 
-	for _, element in ipairs(elements) do
+local function setDemoWindowUIStatue(status)
+	if demoWindow == nil then
+		helpers.DevLog("Demo window not initialized yet")
+		return
+	end
+	if demoWindow.demo == nil then
+		helpers.DevLog("Demo window controls not initialized yet")
+		return
+	end
+
+	for _, element in ipairs(demoFormElements()) do
 		if element.Show ~= nil then
 			element:Show(status)
 		end
@@ -796,6 +799,25 @@ function demos.RedrawDemosList(keepPage)
 	helpers.DevLog("WorldSatNav: Demo list UI SetData attempted")
 end
 
+local function PlaceMainButtons()
+	if demoWindow == nil or demoControlsListMenubutton == nil or demoImportButton == nil or demoListAddButton == nil then
+		return
+	end
+	if demoWindow.demo ~= nil then
+		helpers.PlaceFormWidgets(demoFormElements(), demoWindow)
+	end
+	helpers.PlaceActionButton(demoControlsListMenubutton, demoWindow, "right")
+	helpers.PlaceActionButton(demoImportButton, demoWindow, "left")
+	demoListAddButton:RemoveAllAnchors()
+	if type(demoWindow.actionButtonPositions) == "table" then
+		-- No room beside Import in the side panel: use the free corner under the list.
+		demoListAddButton:AddAnchor("BOTTOMLEFT", demoWindow, 20, -14)
+	else
+		-- Chain off Import's edge: the button skin sets its own width, not createButton's 55.
+		demoListAddButton:AddAnchor("BOTTOMLEFT", demoImportButton, "BOTTOMRIGHT", 5, 0)
+	end
+end
+
 function demos.MainUIReady(MainUIWindow)
 	demoWindow = MainUIWindow
 	helpers.DevLog("Demos module loaded")
@@ -804,18 +826,12 @@ function demos.MainUIReady(MainUIWindow)
 	DEMO_AUTOHIDE_PLUS()
 	createDemoWindowControls(demos.AutoFillClicked, demos.CreateDemoClicked)
 	demoControlsListMenubutton = helpers.createButton("DemoControlListShow",MainUIWindow,"List demos", MainUIWindow:GetWidth() - 85, MainUIWindow:GetHeight() - 35)
-	demoControlsListMenubutton:RemoveAllAnchors()
-	demoControlsListMenubutton:AddAnchor("BOTTOMRIGHT", MainUIWindow, -10, -10)
 	demoControlsListMenubutton:Show(false)
 	demoImportButton = helpers.createButton("DemoImportButton", MainUIWindow, "Import", 10, MainUIWindow:GetHeight() - 35)
-	demoImportButton:RemoveAllAnchors()
-	demoImportButton:AddAnchor("BOTTOMLEFT", MainUIWindow, 10, -10)
 	demoImportButton:Show(false)
 	demoImportButton:SetHandler("OnClick", demos.ImportShareCodeClicked)
 	demoListAddButton = helpers.createButton("DemoListAddButton", MainUIWindow, "Add", 70, MainUIWindow:GetHeight() - 35)
-	demoListAddButton:RemoveAllAnchors()
-	-- Chain off Import's edge: the button skin sets its own width, not createButton's 55.
-	demoListAddButton:AddAnchor("BOTTOMLEFT", demoImportButton, "BOTTOMRIGHT", 5, 0)
+	PlaceMainButtons()
 	demoListAddButton:Show(false)
 	-- Same path as the target overlay "+" button; UI.close hides the list first.
 	demoListAddButton:SetHandler("OnClick", demos.ShowDemoWindow)
@@ -853,6 +869,7 @@ end
 
 function demos.OnLoad()
 	eventbus.WatchEvent(eventtopics.topics.UI.MainUILoaded, demos.MainUIReady, "demos")
+	eventbus.WatchEvent(eventtopics.topics.UI.layoutApplied, PlaceMainButtons, "demos")
 	eventbus.WatchEvent(eventtopics.topics.render.modeChanged, demos.HideAllDemoUI, "demos")
 	eventbus.WatchEvent(eventtopics.topics.UI.close, demos.HideAllDemoUI, "demos")
 	eventbus.WatchEvent(eventtopics.topics.UI.open, demos.HideAllDemoUI, "demos")

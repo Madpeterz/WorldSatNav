@@ -366,6 +366,13 @@ local function SetRepeating(repeating)
 	end
 end
 
+-- id -> { x, y } in the standard layout
+local FORM_CHECKBOXES = {
+	timerTypeSingle = { 60, 135 },
+	timerTypeRepeating = { 180, 135 },
+	timerRestartable = { 60, 255 },
+}
+
 local function CreateForm(window)
 	local fontColor = FONT_COLOR.BLACK
 	local scale = settingsModule.Get("uiDrawScale")
@@ -412,6 +419,20 @@ local function CreateForm(window)
 		eventbus.TriggerEvent(TOPICS.UI.requestUIMode, MODE)
 	end)
 	SetFormVisible(false)
+end
+
+-- Moves the form to where the window's current layout wants it.
+local function PlaceForm()
+	if form == nil or mainWindow == nil then
+		return
+	end
+	for _, list in ipairs({ form.widgets, form.everyRow.widgets, form.firstRow.secsWidgets }) do
+		helpers.PlaceFormWidgets(list, mainWindow)
+	end
+	local offset = type(mainWindow.formOffset) == "table" and mainWindow.formOffset or { 0, 0 }
+	for id, position in pairs(FORM_CHECKBOXES) do
+		helpers.PlaceStyledCheckbox(id, mainWindow, position[1] + offset[1], position[2] + offset[2], mainWindow.isWide == true)
+	end
 end
 
 local HideList -- defined with the list below
@@ -859,6 +880,15 @@ end
 -- Load / unload
 -- ---------------------------------------------------------------------------
 
+local function PlaceMainButtons()
+	if mainWindow == nil or newTimerButton == nil or listTimersButton == nil then
+		return
+	end
+	PlaceForm()
+	helpers.PlaceActionButton(newTimerButton, mainWindow, "left")
+	helpers.PlaceActionButton(listTimersButton, mainWindow, "right")
+end
+
 function timers.MainUIReady(window)
 	mainWindow = window
 	-- A bad timers file must never stop the form and buttons below from being made.
@@ -869,20 +899,18 @@ function timers.MainUIReady(window)
 	CreateForm(window)
 
 	newTimerButton = helpers.createButton("TimerNewButton", window, "New timer", 10, window:GetHeight() - 35)
-	newTimerButton:RemoveAllAnchors()
-	newTimerButton:AddAnchor("BOTTOMLEFT", window, 10, -10)
 	newTimerButton:SetHandler("OnClick", timers.ShowNewTimerForm)
 
 	listTimersButton = helpers.createButton("TimerListButton", window, "List timers", window:GetWidth() - 85, window:GetHeight() - 35)
-	listTimersButton:RemoveAllAnchors()
-	listTimersButton:AddAnchor("BOTTOMRIGHT", window, -10, -10)
 	listTimersButton:SetHandler("OnClick", ListButtonClicked)
+	PlaceMainButtons()
 
 	ShowModeButtons(false)
 end
 
 function timers.OnLoad()
 	eventbus.WatchEvent(TOPICS.UI.MainUILoaded, timers.MainUIReady, "timers")
+	eventbus.WatchEvent(TOPICS.UI.layoutApplied, PlaceMainButtons, "timers")
 	eventbus.WatchEvent(TOPICS.render.modeChanged, timers.HideAllTimerUI, "timers")
 	eventbus.WatchEvent(TOPICS.render.config, timers.HideAllTimerUI, "timers")
 	eventbus.WatchEvent(TOPICS.UI.close, timers.HideAllTimerUI, "timers")

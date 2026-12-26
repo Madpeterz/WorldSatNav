@@ -8,6 +8,7 @@ local eventtopics = require("WorldSatNav/core/eventtopics")
 local coordinates = require("WorldSatNav/core/coordinates")
 local playerpos = require("WorldSatNav/core/playerpos")
 local configui = require("WorldSatNav/ui/configui")
+local maplayout = require("WorldSatNav/ui/maplayout")
 local maprendering = {}
 
 local TOPICS = eventtopics.topics
@@ -24,40 +25,14 @@ local dawnsMapMode = "Select"
 local calibrating = false
 
 
-local BASE = coordinates.BASE_RENDER
-local ZOOM3_EXTRA_LEFT = 25
-local function DownscaledLevel(level, texture, width, height, zoomfactor, divisor)
-	return {
-		level = level, texture = texture, width = width, height = height, zoomfactor = zoomfactor,
-		-- Only the downscaled levels (divisor > 1) drop the left strip.
-		zeroPointX = (BASE.zeroPointX - (divisor > 1 and ZOOM3_EXTRA_LEFT or 0)) / divisor,
-		zeroPointY = BASE.zeroPointY / divisor,
-		XCordScale = BASE.XCordScale / divisor,
-		YCordScale = BASE.YCordScale / divisor,
-	}
-end
-
-local mapLevels = {
-	DownscaledLevel(0, "ns-zoom-0.png", 473, 507, 0, 8),
-	DownscaledLevel(1, "ns-zoom-1.png", 948, 1017, 2, 4),
-	DownscaledLevel(2, "ns-zoom-2.png", 1897, 2023, 4, 2),
-	DownscaledLevel(3, "ns-zoom-3.png", 3819, 4047, 8, 1),
-	-- ns-zoom-4.png is 5092x5429, exactly 4/3 of ns-zoom-3 (divisor 0.75).
-	-- Height 5396 = 4/3 * 4047 to match level 3's logical extent. zoomfactor
-	-- 11 -> viewWidth 5092/12 = 424 px, the same view width as level 3, so
-	-- both show their texture 1:1 and level 4 is 1.33x closer.
-	DownscaledLevel(4, "ns-zoom-4.png", 5092, 5396, 11, 0.75),
-}
+-- Active window layout (see ui/maplayout); switched live by ApplyLayout.
+local layout = maplayout.standard
 
 -- Module state
 local WorldSatNavState = {
 	zoom = 0,
 	minZoom = 0,
 	maxZoom = 4,
-	mapWindowWidth = 473,
-	mapWindowHeight = 509,
-	UIWindowWidth = 484,
-	UIWindowHeight = 522,
 	scrollX = 0,
 	scrollY = 0,
 	lastMouseX = 0,
@@ -421,6 +396,8 @@ local function AttachDrawableIcon(icon, sextant, drawTarget)
 		icon.renderedXstate = nil
 		icon.renderedYstate = nil
 		icon.renderedSextant = nil
+		icon.projectedFor = nil -- calibration may have moved it
+		icon.drawnVisible = nil -- unknown: callers show and hide icons themselves
 		icon:RemoveAllAnchors()
 		icon:AddAnchor("TOPLEFT", drawTarget, "TOPLEFT", 0, 0)
 		icon.attachedto = drawTarget
@@ -578,7 +555,10 @@ local function redrawMapIcons(drawTarget)
 		needsRedraw = true
 		why = "map zoom changed"
 	end
-	if WorldSatNavState.scrollX ~= WorldSatNavState.LastRenderConfig.scrollX or WorldSatNavState.scrollY ~= WorldSatNavState.LastRenderConfig.scrollY then
+	-- Whole pixels, like the map texture itself (ApplyMapView); otherwise the icons
+	-- wobble against the map while panning.
+	local scrollX, scrollY = math.floor(WorldSatNavState.scrollX), math.floor(WorldSatNavState.scrollY)
+	if scrollX ~= WorldSatNavState.LastRenderConfig.scrollX or scrollY ~= WorldSatNavState.LastRenderConfig.scrollY then
 		needsRedraw = true
 		why = "map scroll changed"
 	end
@@ -588,13 +568,13 @@ local function redrawMapIcons(drawTarget)
 	end
 		
 	WorldSatNavState.LastRenderConfig.level = renderSettings.level
-	WorldSatNavState.LastRenderConfig.scrollX = WorldSatNavState.scrollX
-	WorldSatNavState.LastRenderConfig.scrollY = WorldSatNavState.scrollY
+	WorldSatNavState.LastRenderConfig.scrollX = scrollX
+	WorldSatNavState.LastRenderConfig.scrollY = scrollY
 	WorldSatNavState.LastRenderConfig.playerIconSextant = CopySextant(playerSextant)
 	WorldSatNavState.LastRenderConfig.iconsversion = true
 
-	local viewWidth = math.floor(renderSettings.width / (renderSettings.zoomfactor + 1))
-	local viewHeight = math.floor(renderSettings.height / (renderSettings.zoomfactor + 1))
+	local viewWidth = renderSettings.viewWidth
+	local viewHeight = renderSettings.viewHeight
 	local imageWidth = drawTarget:GetWidth()
 	local imageHeight = drawTarget:GetHeight()
 	if viewWidth <= 0 or viewHeight <= 0 or imageWidth <= 0 or imageHeight <= 0 then
@@ -606,43 +586,39 @@ local function redrawMapIcons(drawTarget)
 	local scaleY = imageHeight / viewHeight
 	for icon in pairs(activeIcons) do
 		if icon.inuse == true and icon.sextant ~= nil and icon.attachedto == drawTarget then
-			ApplyIconSize(icon, icon.baseSize or WorldSatNavState.iconSize)
-			local iconScaledSize = icon.scaledSize or (WorldSatNavState.iconSize * settingsModule.Get("uiDrawScale"))
-			local halfSize = iconScaledSize / 2
-			if icon.renderedZoomLevel == renderSettings.level and icon.renderedXstate == WorldSatNavState.scrollX and icon.renderedYstate == WorldSatNavState.scrollY and SextantEquals(icon.sextant, icon.renderedSextant) then
-				
-			else
-				local mapX, mapY = coordinates.SextantToMapCoordinates(icon.sextant, renderSettings)
+			if icon.renderedZoomLevel ~= renderSettings.level then
+				ApplyIconSize(icon, icon.baseSize or WorldSatNavState.iconSize)
+			end
+			if icon.renderedZoomLevel ~= renderSettings.level or icon.renderedXstate ~= scrollX or icon.renderedYstate ~= scrollY or icon.renderedSextant ~= icon.sextant then
+				-- The map position only depends on the sextant and the zoom level, so
+				-- panning can reuse it. Sextant tables are replaced, never edited.
+				if icon.projectedFor ~= renderSettings or icon.renderedSextant ~= icon.sextant then
+					icon.projectedX, icon.projectedY = coordinates.SextantToMapCoordinates(icon.sextant, renderSettings)
+					icon.projectedFor = renderSettings
+				end
+				local mapX, mapY = icon.projectedX, icon.projectedY
+				icon.renderedSextant = icon.sextant
+				icon.renderedZoomLevel = renderSettings.level
+				icon.renderedXstate = scrollX
+				icon.renderedYstate = scrollY
+				local inView = false
 				if mapX ~= nil and mapY ~= nil then
-					local relX = (mapX - WorldSatNavState.scrollX) * scaleX
-					local relY = (mapY - WorldSatNavState.scrollY) * scaleY
-					local allowedOffscreen = iconScaledSize * 0.05
-					local minX = halfSize - allowedOffscreen
-					local maxX = imageWidth + allowedOffscreen - halfSize
-					local minY = halfSize - allowedOffscreen
-					local maxY = imageHeight + allowedOffscreen - halfSize
-					local inView = relX >= minX
-						and relX <= maxX
-						and relY >= minY
-						and relY <= maxY
-					if not inView then
-						icon:Show(false)
-						icon.renderedSextant = CopySextant(icon.sextant)
-						icon.renderedZoomLevel = renderSettings.level
-						icon.renderedXstate = WorldSatNavState.scrollX
-						icon.renderedYstate = WorldSatNavState.scrollY
-					else
+					local halfSize = icon.scaledSize / 2
+					local margin = halfSize - (icon.scaledSize * 0.05) -- may stick out slightly
+					local relX = (mapX - scrollX) * scaleX
+					local relY = (mapY - scrollY) * scaleY
+					inView = relX >= margin and relX <= imageWidth - margin
+						and relY >= margin and relY <= imageHeight - margin
+					if inView then
 						icon:RemoveAllAnchors()
-						icon.renderedZoomLevel = renderSettings.level
-						icon.renderedXstate = WorldSatNavState.scrollX
-						icon.renderedYstate = WorldSatNavState.scrollY
-						icon.renderedSextant = CopySextant(icon.sextant)
 						icon:AddAnchor("TOPLEFT", drawTarget, "TOPLEFT", relX - halfSize, relY - halfSize)
-						icon:Show(true)
 					end
 				else
 					helpers.DevLog("Failed to convert sextant to map coordinates for icon index " .. tostring(icon.indexId) .. ", hiding icon")
-					icon:Show(false)
+				end
+				if icon.drawnVisible ~= inView then
+					icon.drawnVisible = inView
+					icon:Show(inView)
 				end
 			end
 		end
@@ -744,7 +720,7 @@ function maprendering.TriggerMapRedraw()
 end
 
 local function LoadMapTexture(givenzoomLevel)
-	local mapInfo = mapLevels[givenzoomLevel + 1]
+	local mapInfo = layout.levels[givenzoomLevel + 1]
 	if not mapInfo then
 		api.Log:Err("Invalid zoom level: " .. givenzoomLevel)
 		return nil, 0, 0, 0, nil
@@ -759,8 +735,8 @@ local function ApplyMapView()
 		return
 	end
 	local mapInfo = maprendering.GetMapInfoForZoom(WorldSatNavState.zoomLevel)
-	local viewWidth = math.floor(mapInfo.width / (mapInfo.zoomfactor + 1))
-	local viewHeight = math.floor(mapInfo.height / (mapInfo.zoomfactor + 1))
+	local viewWidth = mapInfo.viewWidth
+	local viewHeight = mapInfo.viewHeight
 	local maxX = math.max(0, mapInfo.width - viewWidth)
 	local maxY = math.max(0, mapInfo.height - viewHeight)
 	WorldSatNavState.scrollX = math.min(math.max(WorldSatNavState.scrollX, 0), maxX)
@@ -770,7 +746,7 @@ local function ApplyMapView()
 end
 
 function maprendering.GetMapInfoForZoom(givenzoomLevel)
-	return mapLevels[givenzoomLevel + 1]
+	return layout.levels[givenzoomLevel + 1]
 end
 
 local function GetMouseFocusForZoom(mapImage, givenzoomLevel)
@@ -783,10 +759,10 @@ local function GetMouseFocusForZoom(mapImage, givenzoomLevel)
 	end
 	local mouseX, mouseY = api.Input:GetMousePos()
 	local mapX, mapY = mapImage:GetEffectiveOffset()
-	local viewWidth = math.floor(mapInfo.width / (mapInfo.zoomfactor + 1))
-	local viewHeight = math.floor(mapInfo.height / (mapInfo.zoomfactor + 1))
-	local imageWidth = WorldSatNavState.mapWindowWidth
-	local imageHeight = WorldSatNavState.mapWindowHeight
+	local viewWidth = mapInfo.viewWidth
+	local viewHeight = mapInfo.viewHeight
+	local imageWidth = layout.mapWidth
+	local imageHeight = layout.mapHeight
 	if mapImage.GetWidth then
 		local width = mapImage:GetWidth()
 		if width and width > 0 then
@@ -829,24 +805,79 @@ local function GetViewCenterNormalized(zoomLevel)
 	if not mapInfo then
 		return nil, nil
 	end
-	local viewWidth = math.floor(mapInfo.width / (mapInfo.zoomfactor + 1))
-	local viewHeight = math.floor(mapInfo.height / (mapInfo.zoomfactor + 1))
+	local viewWidth = mapInfo.viewWidth
+	local viewHeight = mapInfo.viewHeight
 	local centerX = WorldSatNavState.scrollX + (viewWidth / 2)
 	local centerY = WorldSatNavState.scrollY + (viewHeight / 2)
 	return centerX / mapInfo.width, centerY / mapInfo.height
 end
 
+-- True while the cursor is on the map itself, not the title bar or side panel.
+local function IsMouseOverMap(mapImage)
+	local mouseX, mouseY = api.Input:GetMousePos()
+	local mapX, mapY = mapImage:GetEffectiveOffset()
+	if mouseX == nil or mouseY == nil or mapX == nil or mapY == nil then
+		return true
+	end
+	return mouseX >= mapX and mouseX <= mapX + mapImage:GetWidth()
+		and mouseY >= mapY and mouseY <= mapY + mapImage:GetHeight()
+end
+
+-- True when the "Map style controls" option is on and the cursor is on the title bar:
+-- the strip above the map in the wide layout. The standard layout has no such strip
+-- over its map, only the heading of its settings, list and form pages.
+local function IsOnFreeDragTitleBar()
+	local window = maprendering.MapUI
+	if window == nil or settingsModule.Get("MapStyleControls") ~= true then
+		return false
+	end
+	local titleHeight = layout.mapY
+	if not layout.hasPanel then
+		if window.mapImage:IsVisible() then
+			return false
+		end
+		titleHeight = 40
+	end
+	local _, mouseY = api.Input:GetMousePos()
+	local _, windowY = window:GetEffectiveOffset()
+	if mouseY == nil or windowY == nil then
+		return false
+	end
+	return mouseY - windowY < titleHeight * settingsModule.Get("uiDrawScale")
+end
+
+-- Ctrl + wheel zooms from anywhere on the window; with "Map style controls" on, the
+-- wheel alone does while the cursor is on the map.
+local function IsWheelZoomAllowed(mapImage)
+	if api.Input:IsControlKeyDown() then
+		return true
+	end
+	return settingsModule.Get("MapStyleControls") == true and mapImage:IsVisible() and IsMouseOverMap(mapImage)
+end
+
+local function ZoomButtonId(level)
+	return "zoomButton" .. level
+end
+
+-- The zoom buttons only exist once CreateUiElements has run; until then this no-ops.
+local function UpdateZoomButtons()
+	for level = WorldSatNavState.minZoom, WorldSatNavState.maxZoom do
+		helpers.SetCheckboxState(ZoomButtonId(level), level == WorldSatNavState.zoomLevel)
+	end
+end
+
 local function SetMapZoom(givenzoomLevel, mapImage, focusX, focusY)
-	local texture, texWidth, texHeight, zoomFactor, mapInfo = LoadMapTexture(givenzoomLevel)
+	local texture, texWidth, texHeight, _, mapInfo = LoadMapTexture(givenzoomLevel)
 	if not texture then
 		api.Log:Err("Failed to load map texture for zoom level: " .. givenzoomLevel)
 		return nil
 	end
 	mapImage:SetTexture(texture)
 	WorldSatNavState.zoomLevel = givenzoomLevel
+	UpdateZoomButtons()
 	eventbus.TriggerEvent(TOPICS.render.zoomChanged, givenzoomLevel)
-	local viewWidth = math.floor(texWidth / (zoomFactor + 1))
-	local viewHeight = math.floor(texHeight / (zoomFactor + 1))
+	local viewWidth = mapInfo.viewWidth
+	local viewHeight = mapInfo.viewHeight
 	if focusX ~= nil and focusY ~= nil then
 		WorldSatNavState.scrollX = math.floor(focusX - (viewWidth / 2))
 		WorldSatNavState.scrollY = math.floor(focusY - (viewHeight / 2))
@@ -861,8 +892,10 @@ end
 local function CreateWorldSatNavWindow()
 	local window = api.Interface:CreateEmptyWindow("WorldSatNav")
 	window:AddAnchor("TOPLEFT", "UIParent", settingsModule.Get("MainWindowX"), settingsModule.Get("MainWindowY"))
-	window.DrawHeight = WorldSatNavState.UIWindowHeight*settingsModule.Get("uiDrawScale")
-	window.DrawWidth = WorldSatNavState.UIWindowWidth*settingsModule.Get("uiDrawScale")
+	window.DrawHeight = layout.windowHeight*settingsModule.Get("uiDrawScale")
+	window.DrawWidth = layout.windowWidth*settingsModule.Get("uiDrawScale")
+	-- Width available to forms, lists and attached bars; the same in every layout.
+	window.contentWidth = window.DrawWidth
 	window:SetExtent(window.DrawWidth, window.DrawHeight)
 	window:SetCloseOnEscape(true)
 	window:SetSounds("world_map")
@@ -877,7 +910,7 @@ local function CreateWorldSatNavWindow()
 	end
 
 	local mapBackground = window:CreateColorDrawable(199/255, 184/255, 115/255, 1, "background")
-	mapBackground:SetExtent(WorldSatNavState.mapWindowWidth*settingsModule.Get("uiDrawScale"), WorldSatNavState.mapWindowHeight*settingsModule.Get("uiDrawScale"))
+	mapBackground:SetExtent(layout.mapWidth*settingsModule.Get("uiDrawScale"), layout.mapHeight*settingsModule.Get("uiDrawScale"))
 	mapBackground:AddAnchor("TOPLEFT", window, "TOPLEFT", 5*settingsModule.Get("uiDrawScale"), 4*settingsModule.Get("uiDrawScale"))
 	mapBackground:Show(true)
 	if mapBackground.Lower then
@@ -888,21 +921,26 @@ local function CreateWorldSatNavWindow()
 	-- Tall enough for every mode button plus the settings/location/goto buttons under them.
 	local menuHeight = 65 + (25 * #modeButtonDefs)
 	menuBackground:SetExtent(55*settingsModule.Get("uiDrawScale"),menuHeight*settingsModule.Get("uiDrawScale"))
-	menuBackground:AddAnchor("TOPLEFT", window, "TOPLEFT", (WorldSatNavState.UIWindowWidth-5)*settingsModule.Get("uiDrawScale"), 125*settingsModule.Get("uiDrawScale"))
+	menuBackground:AddAnchor("TOPLEFT", window, "TOPLEFT", (layout.windowWidth-5)*settingsModule.Get("uiDrawScale"), 125*settingsModule.Get("uiDrawScale"))
 	menuBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
 	menuBackground:Show(true)
 	if menuBackground.Lower then
 		menuBackground:Lower()
 	end
 
+	-- Frame around the map in the wide layout; made before mapImage so it is drawn under it.
+	local mapFrame = window:CreateImageDrawable("mapframe", "background")
+	mapFrame:SetTexture(api.baseDir .. "/WorldSatNav/images/" .. maplayout.wide.mapFrameTexture)
+	mapFrame:Show(false)
+
 	local mapImage = window:CreateImageDrawable("mapimage", "background")
-	mapImage:SetExtent(WorldSatNavState.mapWindowWidth*settingsModule.Get("uiDrawScale"), WorldSatNavState.mapWindowHeight*settingsModule.Get("uiDrawScale"))
+	mapImage:SetExtent(layout.mapWidth*settingsModule.Get("uiDrawScale"), layout.mapHeight*settingsModule.Get("uiDrawScale"))
 	mapImage:AddAnchor("TOPLEFT", window, "TOPLEFT", 5*settingsModule.Get("uiDrawScale"), 4*settingsModule.Get("uiDrawScale"))
 	SetMapZoom(WorldSatNavState.zoomLevel, mapImage)
 	mapImage:Show(true)
 
 	function window:DragStart()
-		if api.Input:IsShiftKeyDown() then
+		if api.Input:IsShiftKeyDown() or not IsMouseOverMap(mapImage) then
 			return
 		end
 		WorldSatNavState.isDragging = true
@@ -922,6 +960,9 @@ local function CreateWorldSatNavWindow()
 	-- A stationary click (no drag past the threshold) fires OnClick instead of
 	-- OnDragStart/OnDragStop, so map-placement clicks need their own handler.
 	function window:OnClick()
+		if not IsMouseOverMap(mapImage) then
+			return
+		end
 		if calibrating then
 			local normX, normY = GetMouseFocusForZoom(mapImage, WorldSatNavState.zoomLevel)
 			if normX == nil or normY == nil then
@@ -949,9 +990,9 @@ local function CreateWorldSatNavWindow()
 	end
 	window:SetHandler("OnClick", window.OnClick)
 
-	helpers.makeWindowDraggable(window, window.DragStart, window.DragStop, true, true, "MainWindowX", "MainWindowY",true,true)
+	helpers.makeWindowDraggable(window, window.DragStart, window.DragStop, true, true, "MainWindowX", "MainWindowY", true, true, IsOnFreeDragTitleBar)
 	function window:OnWheelUp(arg)
-		if api.Input:IsControlKeyDown() == false then
+		if not IsWheelZoomAllowed(mapImage) then
 			return
 		end
 		if WorldSatNavState.zoomLevel >= WorldSatNavState.maxZoom then
@@ -973,7 +1014,7 @@ local function CreateWorldSatNavWindow()
 	end
 	window:SetHandler("OnWheelUp", window.OnWheelUp)
 	function window:OnWheelDown(arg)
-		if api.Input:IsControlKeyDown() == false then
+		if not IsWheelZoomAllowed(mapImage) then
 			return
 		end
 		if WorldSatNavState.zoomLevel <= WorldSatNavState.minZoom then
@@ -1009,6 +1050,7 @@ local function CreateWorldSatNavWindow()
 
 	window.mapImage = mapImage
 	window.mapBackground = mapBackground
+	window.mapFrame = mapFrame
 	window.background = windowBackground
 	window.menuBackground = menuBackground
 	return window
@@ -1118,26 +1160,45 @@ local function renderTick(dt)
 	if not maprendering.MapUI.mapImage:IsVisible() then
 		return
 	end
-    local mapInfo = maprendering.GetMapInfoForZoom(WorldSatNavState.zoomLevel)
-    if WorldSatNavState.isDragging then
-        local mouseX, mouseY = api.Input:GetMousePos()
-        local dx = mouseX - WorldSatNavState.lastMouseX
-        local dy = mouseY - WorldSatNavState.lastMouseY
-        if dx ~= 0 or dy ~= 0 then
-            local scrollFactor = mapInfo.zoomfactor + 1
-            dx = dx * (scrollFactor/4)
-            dy = dy * (scrollFactor/4)
-            WorldSatNavState.scrollX = WorldSatNavState.scrollX - dx
-            WorldSatNavState.scrollY = WorldSatNavState.scrollY - dy
-            ApplyMapView()
-            WorldSatNavState.lastMouseX = mouseX
-            WorldSatNavState.lastMouseY = mouseY
-        end
-    end
 	maprendering.TriggerMapRedraw()
 end
 
-maprendering.OnUpdate = helpers.throttle(constants.timing.fastPoll, renderTick)
+local throttledRenderTick = helpers.throttle(constants.timing.fastPoll, renderTick)
+
+-- Follows the cursor while the map is being dragged. Runs every frame: at the render
+-- tick's pace the map visibly jumps.
+local function PanWithCursor()
+	local window = maprendering.MapUI
+	if window == nil or window.mapImage == nil or not window:IsVisible() or not window.mapImage:IsVisible() then
+		return
+	end
+	local mouseX, mouseY = api.Input:GetMousePos()
+	local dx = mouseX - WorldSatNavState.lastMouseX
+	local dy = mouseY - WorldSatNavState.lastMouseY
+	if dx == 0 and dy == 0 then
+		return
+	end
+	WorldSatNavState.lastMouseX = mouseX
+	WorldSatNavState.lastMouseY = mouseY
+	local mapInfo = maprendering.GetMapInfoForZoom(WorldSatNavState.zoomLevel)
+	local imageWidth = window.mapImage:GetWidth()
+	-- Texture pixels per screen pixel: the map stays under the cursor.
+	local dragFactor = (imageWidth ~= nil and imageWidth > 0) and (mapInfo.viewWidth / imageWidth) or 1
+	if settingsModule.Get("MapStyleControls") ~= true then
+		-- The original controls pan faster than the cursor when zoomed in.
+		dragFactor = math.max((mapInfo.zoomfactor + 1) / 4, dragFactor)
+	end
+	WorldSatNavState.scrollX = WorldSatNavState.scrollX - (dx * dragFactor)
+	WorldSatNavState.scrollY = WorldSatNavState.scrollY - (dy * dragFactor)
+	ApplyMapView()
+end
+
+function maprendering.OnUpdate(dt)
+	if WorldSatNavState.isDragging then
+		PanWithCursor()
+	end
+	throttledRenderTick(dt)
+end
 
 
 function FocusOnMe()
@@ -1187,6 +1248,20 @@ modeButtonDefs = {
 
 local inSettingsButtonMode = false
 
+local function SetModeButtonTextures(index, def)
+	local textures = inSettingsButtonMode and layout.settingsButtonTextures or layout.buttonTextures
+	local active, ready = textures.active, textures.ready
+	if inSettingsButtonMode and configui.TAB_NAMES[index] == nil then
+		if layout.settingsBackTexture ~= nil then
+			active, ready = layout.settingsBackTexture, layout.settingsBackTexture
+			helpers.SetCheckboxText(def.id, "Back to map")
+		else
+			helpers.SetCheckboxText(def.id, "<- Back")
+		end
+	end
+	helpers.SetCheckboxTextures(def.id, active, ready)
+end
+
 -- Swaps the mode buttons between "switch map mode" and "switch settings tab"
 -- duty. The first #configui.TAB_NAMES buttons become tab selectors. Any spare
 -- button becomes "<- Back" to close the settings page (none while every button
@@ -1202,7 +1277,7 @@ function maprendering.SetModeButtonsForSettings(enabled)
 		local activeTab = settingsUI.GetActiveTab()
 		for i, def in ipairs(modeButtonDefs) do
 			local tabName = tabNames[i]
-			helpers.SetCheckboxTextures(def.id, "button_active_settings.png", "button_ready_settings.png")
+			SetModeButtonTextures(i, def)
 			if tabName ~= nil then
 				helpers.SetCheckboxText(def.id, tabName)
 				helpers.SetCheckboxOnClick(def.id, function(checked)
@@ -1212,7 +1287,6 @@ function maprendering.SetModeButtonsForSettings(enabled)
 				end)
 				helpers.SetCheckboxState(def.id, tabName == activeTab)
 			else
-				helpers.SetCheckboxText(def.id, "<- Back")
 				helpers.SetCheckboxOnClick(def.id, function(checked)
 					if checked == true then
 						maprendering.HideConfigPage()
@@ -1222,13 +1296,226 @@ function maprendering.SetModeButtonsForSettings(enabled)
 			end
 		end
 	else
-		for _, def in ipairs(modeButtonDefs) do
+		for i, def in ipairs(modeButtonDefs) do
 			helpers.SetCheckboxText(def.id, def.label)
 			helpers.SetCheckboxOnClick(def.id, def.handler)
-			helpers.SetCheckboxTextures(def.id, "button_active.png", "button_ready.png")
+			SetModeButtonTextures(i, def)
 			helpers.SetCheckboxState(def.id, def.mode == currentMapMode)
 		end
 	end
+end
+
+local toolButtons = {} -- settings / myPos / goto_ buttons, keyed like layout.toolButtonPositions
+
+local isUIUnloaded = false -- map hidden, showing a list, form or the settings page
+local titleLabel = nil
+local panelHeaderLabel = nil
+local zoomLabel = nil
+local helpLabel = nil
+local modeIcons = {}
+local panelCloseButton = nil
+
+-- The wide layout keeps a frame where the map goes, also while a list, a form or the
+-- settings page takes the map's place.
+local function UpdateMapFrame()
+	local frame = maprendering.MapUI.mapFrame
+	if not layout.hasPanel then
+		frame:Show(false)
+		return
+	end
+	local texture = layout.mapFrameTexture
+	if configWindowVisible then
+		texture = layout.settingsFrameTexture
+	elseif isUIUnloaded then
+		texture = layout.pageFrameTexture
+	end
+	frame:SetTexture(api.baseDir .. "/WorldSatNav/images/" .. texture)
+	frame:Show(true)
+end
+
+-- What sits behind the map: a plain color in the standard layout, a frame in the wide one.
+local function ShowMapBacking(visible)
+	maprendering.MapUI.mapBackground:Show(visible and not layout.hasPanel)
+	UpdateMapFrame()
+	if helpLabel ~= nil then
+		helpLabel:Show(visible and layout.hasPanel == true)
+	end
+end
+
+local function PlaceModeButtons()
+	local labelOffset = layout.modeLabelOffset
+	if configWindowVisible and layout.settingsLabelOffset ~= nil then
+		labelOffset = layout.settingsLabelOffset
+	end
+	for i, def in ipairs(modeButtonDefs) do
+		local x, y = layout.modeButtonPosition(i)
+		helpers.PlaceCheckbox(def.id, maprendering.MapUI, x, y, {
+			width = layout.modeButtonSize[1],
+			height = layout.modeButtonSize[2],
+			imageSize = layout.modeCheckSize,
+			labelOffset = labelOffset,
+			labelColor = layout.modeLabelColor,
+		})
+	end
+end
+
+-- Backgrounds plus the texts and zoom buttons of the wide layout, for whichever
+-- of the map or the settings page is showing.
+local function UpdateWindowChrome()
+	local window = maprendering.MapUI
+	if window == nil then
+		return
+	end
+	local folder = api.baseDir .. "/WorldSatNav/images/"
+	local standard = maplayout.standard
+	window.background:SetTexture(folder .. (configWindowVisible and layout.settingsBackground or layout.background))
+	window.menuBackground:SetTexture(folder .. (configWindowVisible and standard.settingsBackground or standard.background))
+	window.menuBackground:Show(layout.showMenuBackground)
+
+	local hasPanel = layout.hasPanel == true
+	UpdateMapFrame()
+	if titleLabel ~= nil then
+		titleLabel:Show(hasPanel and not configWindowVisible) -- the settings page has its own title
+	end
+	if helpLabel ~= nil then
+		helpLabel:SetText(settingsModule.Get("MapStyleControls") == true
+			and "Mouse wheel: zoom    Drag: move the map    Drag title bar: move the window"
+			or "Ctrl + mouse wheel: zoom    Drag: move the map    Shift + drag: move the window")
+	end
+	if panelHeaderLabel ~= nil then
+		panelHeaderLabel:SetText(configWindowVisible and "Settings" or "Show on map")
+		panelHeaderLabel:Show(hasPanel)
+	end
+	if hasPanel then
+		PlaceModeButtons() -- the labels sit closer to the boxes on the settings page
+	end
+	for _, icon in ipairs(modeIcons) do
+		icon:Show(hasPanel and not configWindowVisible) -- the buttons are settings tabs then
+	end
+	-- The standard close button is hard to see on the panel; the wide layout has its own.
+	window.closeBtn:Show(not hasPanel)
+	if panelCloseButton ~= nil then
+		panelCloseButton:Show(hasPanel)
+		if panelCloseButton.imageDrawable ~= nil then
+			panelCloseButton.imageDrawable:Show(hasPanel)
+		end
+	end
+	local showZoom = hasPanel and not configWindowVisible
+	if zoomLabel ~= nil then
+		zoomLabel:Show(showZoom)
+	end
+	for level = WorldSatNavState.minZoom, WorldSatNavState.maxZoom do
+		helpers.ToggleCheckboxVisable(ZoomButtonId(level), showZoom)
+	end
+end
+
+-- Texts and zoom buttons of the wide layout's title bar and side panel. Hidden by
+-- UpdateWindowChrome while the standard layout is active.
+local function CreatePanelElements(window)
+	local wide = maplayout.wide
+	local uiScale = settingsModule.Get("uiDrawScale")
+	titleLabel = helpers.createLabel("satNavTitle", window, "SatNav", wide.titlePosition[1], wide.titlePosition[2], 22, false, nil, wide.titleWidth * uiScale)
+	if titleLabel ~= nil then
+		titleLabel.style:SetAlign(ALIGN.CENTER)
+		-- The label covers the title bar, so let it move the window too.
+		titleLabel.parent = window
+		helpers.makeWindowDraggable(titleLabel, nil, nil, true, true, "MainWindowX", "MainWindowY", nil, nil, function()
+			return settingsModule.Get("MapStyleControls") == true
+		end)
+	end
+	panelHeaderLabel = helpers.createLabel("satNavPanelHeader", window, "Show on map", wide.panelHeaderPosition[1], wide.panelHeaderPosition[2], 16, false, nil, 110 * uiScale)
+	zoomLabel = helpers.createLabel("satNavZoomLabel", window, "Zoom:", wide.zoomLabelPosition[1], wide.zoomLabelPosition[2], 14, false, nil, 38 * uiScale)
+	helpLabel = helpers.createLabel("satNavHelp", window, "", wide.helpPosition[1], wide.helpPosition[2], 13, false, nil, 560 * uiScale)
+	for level = WorldSatNavState.minZoom, WorldSatNavState.maxZoom do
+		local x, y = wide.zoomButtonPosition(level)
+		helpers.CreateSkinnedCheckbox(ZoomButtonId(level), window, tostring(level + 1), x, y, level == WorldSatNavState.zoomLevel, function()
+			local centerX, centerY = GetViewCenterNormalized(WorldSatNavState.zoomLevel)
+			local mapInfo = maprendering.GetMapInfoForZoom(level)
+			SetMapZoom(level, window.mapImage, centerX * mapInfo.width, centerY * mapInfo.height)
+		end, wide.zoomButtonSize, wide.zoomButtonSize, "MapZoom", "artwork", true, "zoom_on.png", "zoom_off.png", nil, false)
+		helpers.PlaceCheckbox(ZoomButtonId(level), window, x, y, {
+			width = wide.zoomButtonSize,
+			height = wide.zoomButtonSize,
+			labelOffset = wide.zoomDigitOffset,
+			labelColor = wide.modeLabelColor,
+		})
+	end
+	for i, def in ipairs(modeButtonDefs) do
+		local x, y = wide.modeButtonPosition(i)
+		local icon = window:CreateImageDrawable("satNavModeIcon" .. i, "overlay")
+		icon:AddAnchor("TOPLEFT", window, "TOPLEFT", (x + wide.modeIconOffset[1]) * uiScale, (y + wide.modeIconOffset[2]) * uiScale)
+		icon:SetExtent(wide.modeIconSize * uiScale, wide.modeIconSize * uiScale)
+		icon:SetTexture(constants.folderPath .. "images/panel/mode_" .. def.mode .. ".png")
+		modeIcons[i] = icon
+	end
+	panelCloseButton = helpers.CreateImageButton("satNavPanelClose", window, "panel/close2.png", wide.panelClosePosition[1], wide.panelClosePosition[2],
+		wide.panelCloseSize, wide.panelCloseSize, window.OnClose, true, "panel/close_hover2.png")
+	helpLabel:Show(false)
+	UpdateWindowChrome()
+end
+
+-- Re-place the main window's parts for the layout picked in the settings. Safe to
+-- call while the window is open, on the map or on the settings page.
+local function ApplyLayout()
+	local window = maprendering.MapUI
+	local newLayout = maplayout.Pick(settingsModule.Get("WideLayout"))
+	if window == nil or window.mapImage == nil or newLayout == layout then
+		return
+	end
+	-- Keep looking at the same spot on the map.
+	local centerX, centerY = GetViewCenterNormalized(WorldSatNavState.zoomLevel)
+	layout = newLayout
+	WorldSatNavState.isDragging = false
+
+	local uiScale = settingsModule.Get("uiDrawScale")
+	window.DrawWidth = layout.windowWidth * uiScale
+	window.DrawHeight = layout.windowHeight * uiScale
+	-- The wide window may not fit where the standard one was. Shift it on screen
+	-- without saving, so switching back returns to the player's own position.
+	local x, y = settingsModule.Get("MainWindowX"), settingsModule.Get("MainWindowY")
+	local screenWidth = api.Interface:GetScreenWidth()
+	if layout == maplayout.wide and screenWidth ~= nil and screenWidth > 0 then
+		x = math.max(0, math.min(x, screenWidth - window.DrawWidth))
+	end
+	window:RemoveAllAnchors()
+	window:AddAnchor("TOPLEFT", "UIParent", x, y)
+	window:SetExtent(window.DrawWidth, window.DrawHeight)
+	window.background:SetExtent(window.DrawWidth, window.DrawHeight)
+	window.mapImage:RemoveAllAnchors()
+	window.mapImage:AddAnchor("TOPLEFT", window, "TOPLEFT", layout.mapX * uiScale, layout.mapY * uiScale)
+	window.mapImage:SetExtent(layout.mapWidth * uiScale, layout.mapHeight * uiScale)
+	if layout.hasPanel then
+		local border = layout.mapFrameBorder
+		window.mapFrame:RemoveAllAnchors()
+		window.mapFrame:AddAnchor("TOPLEFT", window, "TOPLEFT", (layout.mapX - border) * uiScale, (layout.mapY - border) * uiScale)
+		window.mapFrame:SetExtent((layout.mapWidth + (border * 2)) * uiScale, (layout.mapHeight + (border * 2)) * uiScale)
+	end
+	ShowMapBacking(not isUIUnloaded)
+	UpdateWindowChrome()
+
+	PlaceModeButtons()
+	for i, def in ipairs(modeButtonDefs) do
+		SetModeButtonTextures(i, def)
+	end
+	local toolPositions = layout.toolButtonPositions(#modeButtonDefs)
+	for name, button in pairs(toolButtons) do
+		helpers.PlaceImageButton(button, toolPositions[name][1], toolPositions[name][2], layout.toolButtonSize, layout.toolTextures[name])
+	end
+
+	window.actionButtonPositions = layout.actionButtonPositions
+	window.isWide = layout == maplayout.wide
+	window.panelSlot = layout.panelSlot
+	window.listArea = layout.listArea
+	window.formOffset = layout.formOffset
+	eventbus.TriggerEvent(TOPICS.UI.layoutApplied)
+
+	-- Icons remember where they were last drawn; the map under them just changed size.
+	for icon in pairs(activeIcons) do
+		icon.renderedZoomLevel = nil
+	end
+	WorldSatNavState.LastRenderConfig.iconsversion = false
+	local mapInfo = maprendering.GetMapInfoForZoom(WorldSatNavState.zoomLevel)
+	SetMapZoom(WorldSatNavState.zoomLevel, window.mapImage, centerX * mapInfo.width, centerY * mapInfo.height)
 end
 
 local cleanup = {}
@@ -1267,23 +1554,23 @@ local function CreateUiElements()
 	redrawMapIcons(maprendering.MapUI.mapImage)
 
 	for i, def in ipairs(modeButtonDefs) do
-		helpers.CreateSkinnedCheckbox(def.id, maprendering.MapUI, def.label, 470, 128+(25*(i-1)), def.mode == "maps", def.handler, 62, 25, "DisplayMode", "artwork", true, "button_active.png", "button_ready.png", "mail",false)
+		local buttonX, buttonY = layout.modeButtonPosition(i)
+		helpers.CreateSkinnedCheckbox(def.id, maprendering.MapUI, def.label, buttonX, buttonY, def.mode == "maps", def.handler, 62, 25, "DisplayMode", "artwork", true, "button_active.png", "button_ready.png", "mail",false)
 	end
-	-- Settings / my location row sits under the last mode button, goto under that.
-	local sideButtonsY = 128 + (25 * #modeButtonDefs)
+	local toolPositions = layout.toolButtonPositions(#modeButtonDefs)
 
 	--helpers.createSkinnedButton("gotoLocation", maprendering.MapUI, "Goto ->", "controls/button_ready.png", 400, 450, 55, 25, nil, nil, nil, false)
-	helpers.CreateImageButton("gotoLocation", maprendering.MapUI, "ui/goto.png", 478, sideButtonsY+30, 25, 25, function()
+	toolButtons.goto_ = helpers.CreateImageButton("gotoLocation", maprendering.MapUI, "ui/goto.png", toolPositions.goto_[1], toolPositions.goto_[2], 25, 25, function()
 		eventbus.TriggerEvent(TOPICS.UI.toggleGoto)
 	end, true, nil, "Location input", "item_enchant")
-	helpers.CreateImageButton("settingsButton", maprendering.MapUI, "ui/settings.png", 478, sideButtonsY, 25, 25, function()
+	toolButtons.settings = helpers.CreateImageButton("settingsButton", maprendering.MapUI, "ui/settings.png", toolPositions.settings[1], toolPositions.settings[2], 25, 25, function()
 		if configWindowVisible then
 			maprendering.HideConfigPage()
 		else
 			maprendering.ShowConfigPage()
 		end
 	end, true, nil, "Settings", "item_enchant")
-	helpers.CreateImageButton("myPosButton", maprendering.MapUI, "ui/mypos.png", 483+25, sideButtonsY, 25, 25, function()
+	toolButtons.myPos = helpers.CreateImageButton("myPosButton", maprendering.MapUI, "ui/mypos.png", toolPositions.myPos[1], toolPositions.myPos[2], 25, 25, function()
 		local now = tonumber(helpers.GetCurrentTimestamp())
 		if devModeClickResetTime == nil or now == nil or (now - devModeClickResetTime) > DEV_MODE_CLICK_RESET_SECONDS then
 			devModeClickCount = 0
@@ -1303,6 +1590,8 @@ local function CreateUiElements()
 		end
 		FocusOnMe()
 	end,true,nil,"My location","item_enchant")
+	CreatePanelElements(maprendering.MapUI)
+
 	local openX, openY = tonumber(settingsModule.Get("OpenButtonX")), tonumber(settingsModule.Get("OpenButtonY"))
 	local screenWidth, screenHeight = api.Interface:GetScreenWidth(), api.Interface:GetScreenHeight()
 	if openX == nil or openY == nil then
@@ -1352,30 +1641,16 @@ function maprendering.ShowConfigPage()
 	eventbus.TriggerEvent(TOPICS.render.config)
 	maprendering.UnloadUIItems()
 	maprendering.SetModeButtonsForSettings(true)
-	if maprendering.MapUI ~= nil then
-		if maprendering.MapUI.background ~= nil then
-			maprendering.MapUI.background:SetTexture(api.baseDir .. "/WorldSatNav/images/settingsbackground2.png")
-		end
-		if maprendering.MapUI.menuBackground ~= nil then
-			maprendering.MapUI.menuBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/settingsbackground2.png")
-		end
-	end
 	configWindowVisible = true
+	UpdateWindowChrome()
 end
 
 -- Undo the settings page chrome (tab buttons, backgrounds) without rendering a
 -- map mode. Callers decide what gets drawn next.
 local function LeaveConfigChrome()
 	maprendering.SetModeButtonsForSettings(false)
-	if maprendering.MapUI ~= nil then
-		if maprendering.MapUI.background ~= nil then
-			maprendering.MapUI.background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
-		end
-		if maprendering.MapUI.menuBackground ~= nil then
-			maprendering.MapUI.menuBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
-		end
-	end
 	configWindowVisible = false
+	UpdateWindowChrome()
 end
 
 -- Leave the settings page, restoring the last map mode. No-op if not on it.
@@ -1422,15 +1697,14 @@ function maprendering.ShowMainWindow()
 	end
 end
 
-local isUIUnloaded = false
 function maprendering.UnloadUIItems()
 	if isUIUnloaded == true then
 		return
 	end
 	HideAllIcons()
 	maprendering.MapUI.mapImage:Show(false)
-	maprendering.MapUI.mapBackground:Show(false)
 	isUIUnloaded = true
+	ShowMapBacking(false)
 end
 
 function maprendering.ReloadUIItems()
@@ -1438,8 +1712,8 @@ function maprendering.ReloadUIItems()
 		return
 	end
 	maprendering.MapUI.mapImage:Show(true)
-	maprendering.MapUI.mapBackground:Show(true)
 	isUIUnloaded = false
+	ShowMapBacking(true)
 end
 
 local function BulkDrawIcons(iconsData)
@@ -1536,6 +1810,8 @@ function maprendering.OnLoad()
 	local focusX = newMapInfo.width / 2
 	local focusY = newMapInfo.height / 2
 	SetMapZoom(WorldSatNavState.zoomLevel, maprendering.MapUI.mapImage, focusX, focusY)
+	ApplyLayout() -- the window is built in the standard layout
+	eventbus.WatchEvent(TOPICS.UI.layoutChanged, ApplyLayout, "maprendering")
 	eventbus.TriggerEvent(TOPICS.UI.MainUILoaded, maprendering.MapUI)
 end
 

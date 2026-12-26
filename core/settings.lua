@@ -19,6 +19,8 @@ local defaultSettings = {
     OpenButtonY = 716,
     uiDrawScale = 1.25, -- Scale for UI elements
     showUIbutton = true,
+    MapStyleControls = false, -- drag the title bar to move the window and zoom with the wheel, without Shift / Ctrl
+    WideLayout = false, -- landscape main window shaped like the game map, buttons in a side panel (ui/maplayout)
 
     -- Tracking
     UseTeleportHint = true,

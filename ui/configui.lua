@@ -6,8 +6,12 @@ local constants = require("WorldSatNav/core/constants")
 
 local configui = {}
 
-local configElements = {}   -- elements always shown/hidden with the whole panel (title, divider)
-local tabRegistry = {}      -- tabName -> { checkboxIds = {}, labelWidgets = {} }
+local configElements = {}   -- elements always shown/hidden with the whole panel (title)
+local titleDivider = nil    -- tall layout only
+local tabRegistry = {}      -- tabName -> { checkboxIds = {}, labelWidgets = {}, tallWidgets = {}, wideWidgets = {} }
+local configWindow = nil
+local wideApplied = false    -- the elements are currently placed for the wide layout
+local panelVisible = false
 local currentTab = "SatNav"
 local settingsTitleLabel = nil
 local refreshZoneCheck = nil -- set once the Config tab's zone check label exists
@@ -15,7 +19,7 @@ local refreshZoneCheck = nil -- set once the Config tab's zone check label exist
 local TAB_ORDER = { "SatNav", "Demos", "Events", "Config", "Equip" }
 configui.TAB_NAMES = TAB_ORDER -- tab switching is driven by maprendering's mode buttons, see SelectTab/GetActiveTab
 for _, tab in ipairs(TAB_ORDER) do
-    tabRegistry[tab] = { checkboxIds = {}, labelWidgets = {} }
+    tabRegistry[tab] = { checkboxIds = {}, labelWidgets = {}, tallWidgets = {}, wideWidgets = {} }
 end
 
 local function RegisterCheckbox(tab, id)
@@ -26,19 +30,33 @@ local function RegisterLabel(tab, widget)
     table.insert(tabRegistry[tab].labelWidgets, widget)
 end
 
+-- Headings and dividers of the tall layout; the wide one has its own (wideWidgets).
+local function RegisterTallOnly(tab, widget)
+    table.insert(tabRegistry[tab].tallWidgets, widget)
+end
+
+local function ShowTabElements(reg, visible)
+    for _, id in ipairs(reg.checkboxIds) do
+        helpers.ToggleCheckboxVisable(id, visible)
+    end
+    for _, widget in ipairs(reg.labelWidgets) do
+        widget:Show(visible)
+    end
+    for _, widget in ipairs(reg.tallWidgets) do
+        widget:Show(visible and not wideApplied)
+    end
+    for _, widget in ipairs(reg.wideWidgets) do
+        widget:Show(visible and wideApplied)
+    end
+end
+
 local function SetActiveTab(tabName)
     if tabRegistry[tabName] == nil then
         return
     end
     currentTab = tabName
     for tab, reg in pairs(tabRegistry) do
-        local visible = (tab == tabName)
-        for _, id in ipairs(reg.checkboxIds) do
-            helpers.ToggleCheckboxVisable(id, visible)
-        end
-        for _, widget in ipairs(reg.labelWidgets) do
-            widget:Show(visible)
-        end
+        ShowTabElements(reg, tab == tabName)
     end
     if settingsTitleLabel ~= nil then
         settingsTitleLabel:SetText("Settings / "..tabName)
@@ -55,6 +73,10 @@ function configui.GetActiveTab()
 end
 
 local function ToggleUIVisibleState(newState)
+    panelVisible = newState
+    if titleDivider ~= nil then
+        titleDivider:Show(newState and not wideApplied)
+    end
     for _, element in pairs(configElements) do
         if element and element:IsVisible() ~= newState then
             element:Show(newState)
@@ -63,13 +85,8 @@ local function ToggleUIVisibleState(newState)
     if newState == true then
         SetActiveTab(currentTab)
     else
-        for tab, reg in pairs(tabRegistry) do
-            for _, id in ipairs(reg.checkboxIds) do
-                helpers.ToggleCheckboxVisable(id, false)
-            end
-            for _, widget in ipairs(reg.labelWidgets) do
-                widget:Show(false)
-            end
+        for _, reg in pairs(tabRegistry) do
+            ShowTabElements(reg, false)
         end
     end
 end
@@ -131,6 +148,8 @@ local function CheckBoxUpdate(checkState, checkboxId)
     elseif checkboxId == "mapsAlwaysShowRegions" then SettingName = "AlwaysShowRegions"
     elseif checkboxId == "mapsColorIconByGrade" then SettingName = "ColorMapIconByGrade"
     elseif checkboxId == "mapsCenterOnPlayerOnModeChange" then SettingName = "CenterOnPlayerOnModeChange"
+    elseif checkboxId == "mapsWideLayout" then SettingName = "WideLayout"
+    elseif checkboxId == "mapStyleControls" then SettingName = "MapStyleControls"
     elseif checkboxId == "eventsAlertWarehouseRaid" then SettingName = "DisableAlertWarehouseRaid"
     elseif checkboxId == "eventsAlertCrate" then SettingName = "DisableAlertCrate"
     elseif checkboxId == "eventsAlertGhostship" then SettingName = "DisableAlertGhostship"
@@ -155,21 +174,28 @@ local function CheckBoxUpdate(checkState, checkboxId)
         settingsModule.Update(SettingName, checkState)
         if checkboxId == "teleportHintFiltered" then
             eventbus.TriggerEvent(eventtopics.topics.dawnsdrop.refresh)
+        elseif checkboxId == "mapsWideLayout" then
+            eventbus.TriggerEvent(eventtopics.topics.UI.layoutChanged)
         end
     else
         helpers.DevLog("Unknown checkboxId: "..checkboxId)
     end
 end
 
+local tallCheckboxPositions = {} -- checkbox id -> { x, y }
+local inputs = {}                -- id -> { widget = , x = , y = } for the text boxes and the combo box
+
 -- Creates a checkbox and registers it against the given tab for show/hide on tab switch.
 local function CreateTabCheckbox(tab, id, parent, text, x, y, checked, onClick, sizeX, sizeY, radioGroup, renderlayer, showText)
     helpers.CreateSkinnedCheckbox(id, parent, text, x, y, checked, onClick, sizeX, sizeY, radioGroup, renderlayer, showText)
     RegisterCheckbox(tab, id)
+    tallCheckboxPositions[id] = { x, y }
 end
 
+-- A heading of the tall layout.
 local function CreateTabLabel(tab, id, parent, text, x, y, fontSize)
     local label = helpers.createLabel(id, parent, text, x, y, fontSize)
-    RegisterLabel(tab, label)
+    RegisterTallOnly(tab, label)
     return label
 end
 
@@ -184,7 +210,7 @@ local function CreateTabDivider(tab, id, parent, y)
     if div.Lower then
         div:Lower()
     end
-    RegisterLabel(tab, div)
+    RegisterTallOnly(tab, div)
     return div
 end
 
@@ -198,7 +224,182 @@ local function CreateTabTextInput(tab, id, parent, x, y, width, labelText, setti
     if input.label ~= nil then
         RegisterLabel(tab, input.label)
     end
+    inputs[id] = { widget = input, x = x, y = y }
     return input
+end
+
+-- ---------------------------------------------------------------------------
+-- Wide layout: each tab is two columns of titled sections. A section row is a list
+-- of checkbox ids sharing the row, or { input = id } / { label = id }.
+-- ---------------------------------------------------------------------------
+local WIDE_COLUMN_X = { 40, 410 }
+local WIDE_COLUMN_WIDTH = 330
+local WIDE_TOP = 50
+local WIDE_TITLE_HEIGHT = 32
+local WIDE_ROW_HEIGHT = 25
+local WIDE_SECTION_GAP = 18
+
+local WIDE_TABS = {
+    SatNav = {
+        {
+            { title = "Next button picks the nearest map", rows = {
+                { "nextMapModeRegionOnly", "nextMapModeAnywhere", "nextMapModeRegionThenAnywhere" } } },
+            { title = "Tracking display", rows = {
+                { "trackingModeGuide", "trackingModeCompass", "radarEnabled" } } },
+            { title = "Show target ring on", rows = {
+                { "targetIconShowMaps", "targetIconShowTimers", "targetIconShowShips" },
+                { "targetIconShowEvents", "targetIconShowDemos", "targetIconShowDawns" } } },
+        },
+        {
+            { title = "Tracking", rows = {
+                { "locationOpenRealMap" }, { "locationEnableShowOnTracking" }, { "locationShowTargetInfoInChat" },
+                { "locationAutoGotoNextMap" }, { "locationGuideRegion" }, { "teleportHintFiltered" } } },
+            { title = "Map icons and labels", rows = {
+                { "mapsAlwaysShowRegions" }, { "mapsColorIconByGrade" }, { "timersShowDone" } } },
+        },
+    },
+    Demos = {
+        { { title = "On the map", rows = { { "demosShowNextHour" }, { "demosEnableAddUI" } } } },
+        { { title = "List and alerts", rows = { { "demosSortByTime" }, { "demosEnableAlerts" } } } },
+    },
+    Events = {
+        {
+            { title = "World events", rows = { { "eventsTrack" }, { "eventsAlert" } } },
+            { title = "Keep events for (minutes)", rows = { { "eventsKeep5", "eventsKeep10", "eventsKeep15" } } },
+            { title = "Alert sounds", rows = { { "alertSoundDemos", "alertSoundEvents", "alertSoundTimers" } } },
+        },
+        {
+            { title = "Show alerts for", rows = {
+                { "eventsAlertWarehouseRaid" }, { "eventsAlertGhostship" }, { "eventsAlertCrate" },
+                { "eventsAlertLeviathan" }, { "eventsAlertPerdita" }, { "eventsAlertSunfish" } } },
+        },
+    },
+    Config = {
+        {
+            { title = "Window and map", rows = { { "mapsWideLayout" }, { "mapStyleControls" }, { "mapsCenterOnPlayerOnModeChange" } } },
+            { title = "Other tools", rows = { { "locationOutput" } } },
+        },
+        {
+            { title = "Clock", rows = { { input = "timeZone" }, { label = "zoneCheckTitle" }, { label = "zoneCheck" } } },
+        },
+    },
+    Equip = {
+        {
+            { title = "When entering or leaving water", rows = { { "equipSwapWaterTitle" }, { "equipSwapWaterEquipment" } } },
+        },
+        {
+            { title = "Equipment to swap (item names)", rows = { { input = "equipmentSwimInput" }, { input = "equipmentNormalInput" } } },
+        },
+    },
+}
+configui.WIDE_TABS = WIDE_TABS
+local WIDE_INPUT_HEIGHT = 62 -- a text above a box
+
+local zoneLabels = {} -- key -> { widget = , x = , y = }, the two clock check lines
+local wideHeadingsCreated = false
+
+local function MoveTo(widget, x, y)
+    local uiScale = settingsModule.Get("uiDrawScale")
+    widget:RemoveAllAnchors()
+    widget:AddAnchor("TOPLEFT", configWindow, x * uiScale, y * uiScale)
+end
+
+local function MoveInput(id, x, y)
+    local entry = inputs[id]
+    if entry == nil then
+        return
+    end
+    if entry.widget.label ~= nil then
+        MoveTo(entry.widget.label, x, y)
+    end
+    if not entry.followsLabel then
+        MoveTo(entry.widget, x, y + 20) -- createTextInput puts the box 20 under its label
+    end
+end
+
+local function CreateWideHeading(tab, title, x, y)
+    local uiScale = settingsModule.Get("uiDrawScale")
+    local count = #tabRegistry[tab].wideWidgets
+    local label = helpers.createLabel("settingsWide" .. tab .. count, configWindow, title, x, y, 17, false, nil, WIDE_COLUMN_WIDTH * uiScale)
+    local line = configWindow:CreateImageDrawable("settingsWideLine" .. tab .. count, "background")
+    line:SetExtent(WIDE_COLUMN_WIDTH * uiScale, 1 * uiScale)
+    line:AddAnchor("TOPLEFT", configWindow, "TOPLEFT", x * uiScale, (y + 25) * uiScale)
+    line:SetTexture("bg_quest")
+    line:SetColor(0.35, 0.22, 0.08, 0.35)
+    table.insert(tabRegistry[tab].wideWidgets, label)
+    table.insert(tabRegistry[tab].wideWidgets, line)
+end
+
+local function PlaceWide()
+    for tab, columns in pairs(WIDE_TABS) do
+        for columnIndex, sections in ipairs(columns) do
+            local x, y = WIDE_COLUMN_X[columnIndex], WIDE_TOP
+            for _, section in ipairs(sections) do
+                if not wideHeadingsCreated then
+                    CreateWideHeading(tab, section.title, x, y)
+                end
+                y = y + WIDE_TITLE_HEIGHT
+                for _, row in ipairs(section.rows) do
+                    if row.input ~= nil then
+                        MoveInput(row.input, x, y)
+                        y = y + WIDE_INPUT_HEIGHT
+                    elseif row.label ~= nil then
+                        MoveTo(zoneLabels[row.label].widget, x, y)
+                        y = y + 20
+                    else
+                        local cellWidth = WIDE_COLUMN_WIDTH / #row
+                        for index, id in ipairs(row) do
+                            helpers.PlaceStyledCheckbox(id, configWindow, x + (cellWidth * (index - 1)), y, true)
+                        end
+                        y = y + WIDE_ROW_HEIGHT
+                    end
+                end
+                y = y + WIDE_SECTION_GAP
+            end
+        end
+    end
+    wideHeadingsCreated = true
+    -- Centered in the title bar, where the map shows its own title.
+    local uiScale = settingsModule.Get("uiDrawScale")
+    MoveTo(settingsTitleLabel, 248, 5)
+    settingsTitleLabel:SetExtent(280 * uiScale, 30)
+    settingsTitleLabel.style:SetAlign(ALIGN.CENTER)
+    settingsTitleLabel.style:SetFontSize(22)
+end
+
+-- Back to the positions everything was created with.
+local function PlaceTall()
+    for id, position in pairs(tallCheckboxPositions) do
+        helpers.PlaceStyledCheckbox(id, configWindow, position[1], position[2], false)
+    end
+    for id, entry in pairs(inputs) do
+        MoveInput(id, entry.x, entry.y)
+    end
+    for _, entry in pairs(zoneLabels) do
+        MoveTo(entry.widget, entry.x, entry.y)
+    end
+    MoveTo(settingsTitleLabel, 25, 10)
+    settingsTitleLabel:SetExtent(350, 30)
+    settingsTitleLabel.style:SetAlign(ALIGN.LEFT)
+    settingsTitleLabel.style:SetFontSize(25)
+end
+
+-- Re-flows the settings page for the main window's current layout.
+function configui.ApplyLayout()
+    if configWindow == nil then
+        return
+    end
+    local wide = configWindow.isWide == true
+    if wide == wideApplied then
+        return
+    end
+    wideApplied = wide
+    if wide then
+        PlaceWide()
+    else
+        PlaceTall()
+    end
+    ToggleUIVisibleState(panelVisible)
 end
 
 function configui.CreateConfigUI(MapUIWindow)
@@ -206,9 +407,15 @@ function configui.CreateConfigUI(MapUIWindow)
         helpers.DevLog("MapUIWindow is nil, cannot create config UI")
         return
     end
+    configWindow = MapUIWindow
     local settingsText = helpers.createLabel("settingsLabel", MapUIWindow, "Settings / "..currentTab, 25, 10, 25, false, nil, 350)
     table.insert(configElements, settingsText)
     settingsTitleLabel = settingsText
+    -- The label covers the title bar of the settings page, so let it move the window too.
+    settingsText.parent = MapUIWindow
+    helpers.makeWindowDraggable(settingsText, nil, nil, true, true, "MainWindowX", "MainWindowY", nil, nil, function()
+        return settingsModule.Get("MapStyleControls") == true
+    end)
 
     local titleDiv = MapUIWindow:CreateImageDrawable("settingPanelDiv", "background")
     titleDiv:SetExtent(400*settingsModule.Get("uiDrawScale"),3*settingsModule.Get("uiDrawScale"))
@@ -219,7 +426,7 @@ function configui.CreateConfigUI(MapUIWindow)
     if titleDiv.Lower then
         titleDiv:Lower()
     end
-    table.insert(configElements, titleDiv)
+    titleDivider = titleDiv
 
     local col1, col2 = 40, 290
 
@@ -320,9 +527,13 @@ function configui.CreateConfigUI(MapUIWindow)
     CreateTabCheckbox("Config", "locationOutput", MapUIWindow, "Output location to file", 40, 65, settingsModule.Is("EnableLocationOutput", true), CheckBoxUpdate)
     CreateTabCheckbox("Config", "mapsCenterOnPlayerOnModeChange", MapUIWindow, "Center on player on mode change", 40, 91, settingsModule.Is("CenterOnPlayerOnModeChange", true), CheckBoxUpdate)
 
-    CreateTabDivider("Config", "configDiv1", MapUIWindow, 118)
+    CreateTabCheckbox("Config", "mapsWideLayout", MapUIWindow, "Wide layout (like the game map)", 40, 117, settingsModule.Is("WideLayout", true), CheckBoxUpdate)
 
-    local timeZoneCombo = helpers.CreateComboBox(MapUIWindow, helpers.GetTimeZoneLabels(), 40, 130, 300, 29, false, FONT_COLOR.BLACK,
+    CreateTabCheckbox("Config", "mapStyleControls", MapUIWindow, "Map style controls (no Shift / Ctrl)", 40, 143, settingsModule.Is("MapStyleControls", true), CheckBoxUpdate)
+
+    CreateTabDivider("Config", "configDiv1", MapUIWindow, 170)
+
+    local timeZoneCombo = helpers.CreateComboBox(MapUIWindow, helpers.GetTimeZoneLabels(), 40, 182, 300, 29, false, FONT_COLOR.BLACK,
         helpers.GetTimeZoneLabel(settingsModule.Get("TimeZone")), "Time zone (demo times):", "configTimeZone")
     local function OnTimeZonePicked(combo, source)
         local zoneId = helpers.GetTimeZoneId(helpers.getComboBoxValue(combo))
@@ -345,13 +556,19 @@ function configui.CreateConfigUI(MapUIWindow)
         OnTimeZonePicked(self, "Select")
     end
     RegisterLabel("Config", timeZoneCombo)
+    -- The combo box is anchored to its label, so only the label has to be moved.
+    inputs.timeZone = { widget = timeZoneCombo, x = 40, y = 182, followsLabel = true }
     if timeZoneCombo.label ~= nil then
         RegisterLabel("Config", timeZoneCombo.label)
     end
 
     -- Fixed sample so the player can check the picked zone against their own clock.
-    CreateTabLabel("Config", "configZoneCheckTitle", MapUIWindow, "In two hours it will be", 40, 190, 12)
-    local zoneCheckLabel = CreateTabLabel("Config", "configZoneCheck", MapUIWindow, "", 40, 212, 12)
+    local zoneCheckTitle = helpers.createLabel("configZoneCheckTitle", MapUIWindow, "In two hours it will be", 40, 242, 12)
+    local zoneCheckLabel = helpers.createLabel("configZoneCheck", MapUIWindow, "", 40, 264, 12)
+    RegisterLabel("Config", zoneCheckTitle)
+    RegisterLabel("Config", zoneCheckLabel)
+    zoneLabels.zoneCheckTitle = { widget = zoneCheckTitle, x = 40, y = 242 }
+    zoneLabels.zoneCheck = { widget = zoneCheckLabel, x = 40, y = 264 }
     refreshZoneCheck = function()
         zoneCheckLabel:SetText(helpers.FormatUserDateAt(helpers.GetCurrentTimestampText(), constants.timing.zoneCheckAhead)
             or "Current time is unavailable.")
@@ -368,11 +585,13 @@ function configui.CreateConfigUI(MapUIWindow)
 
     SetActiveTab(currentTab)
     configui.HideConfigUI()
+    configui.ApplyLayout()
 end
 
 
 function configui.OnLoad()
     eventbus.WatchEvent(eventtopics.topics.UI.MainUILoaded, configui.CreateConfigUI, "configui")
+    eventbus.WatchEvent(eventtopics.topics.UI.layoutApplied, configui.ApplyLayout, "configui")
     eventbus.WatchEvent(eventtopics.topics.render.modeChanged, configui.HideConfigUI, "configui")
     eventbus.WatchEvent(eventtopics.topics.UI.close, configui.HideConfigUI, "configui")
     eventbus.WatchEvent(eventtopics.topics.UI.open, configui.HideConfigUI, "configui")

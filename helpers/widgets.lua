@@ -72,6 +72,7 @@ function widgets.CreateImageButton(id, parent, texturenormal, offsetX, offsetY, 
     end
     button.parent = parent
     button.imageDrawable = image
+    button.normalTexturePath = texturePathNormal -- PlaceImageButton can change it
 
     if hasOnHover == true then
         function button:HoverStart()
@@ -92,7 +93,7 @@ function widgets.CreateImageButton(id, parent, texturenormal, offsetX, offsetY, 
             end
             if texturePathNormal ~= nil then
                 if image ~= nil then
-                    image:SetTexture(texturePathNormal)
+                    image:SetTexture(button.normalTexturePath)
                 end
             end
         end
@@ -266,6 +267,109 @@ function widgets.CreateSkinnedCheckbox(id, parent, text, offsetX, offsetY, check
     }
 end
 
+-- Moves and resizes an existing checkbox. All numbers are unscaled, like
+-- CreateSkinnedCheckbox. options:
+--   width, height  the clickable area
+--   imageSize      square box centered vertically at its left (default: fills the area)
+--   labelOffset    { x, y } of the label from the area's top left
+--   labelColor     { r, g, b }
+function widgets.PlaceCheckbox(id, parent, x, y, options)
+    local cb = CheckBoxs[id]
+    if cb == nil then
+        return
+    end
+    local scale = settingsModule.Get("uiDrawScale")
+    local imageWidth = options.imageSize or options.width
+    local imageHeight = options.imageSize or options.height
+    cb.button:RemoveAllAnchors()
+    cb.button:AddAnchor("TOPLEFT", parent, x * scale, y * scale)
+    cb.button:SetExtent(options.width * scale, options.height * scale)
+    cb.overlay:RemoveAllAnchors()
+    cb.overlay:AddAnchor("TOPLEFT", parent, x * scale, (y + ((options.height - imageHeight) / 2)) * scale)
+    cb.overlay:SetExtent(imageWidth * scale, imageHeight * scale)
+    if options.labelOffset ~= nil then
+        for _, part in ipairs({ cb.label, cb.labelButton }) do
+            part:RemoveAllAnchors()
+            part:AddAnchor("TOPLEFT", cb.button, options.labelOffset[1] * scale, options.labelOffset[2] * scale)
+        end
+    end
+    if options.labelColor ~= nil and cb.label ~= nil then
+        cb.label.style:SetColor(options.labelColor[1], options.labelColor[2], options.labelColor[3], 1)
+    end
+end
+
+-- Moves and resizes a button made by CreateImageButton to a square, with a new
+-- texture (path under images/). Numbers are unscaled.
+function widgets.PlaceImageButton(button, x, y, size, texture)
+    local scale = settingsModule.Get("uiDrawScale")
+    button:RemoveAllAnchors()
+    button:AddAnchor("TOPLEFT", button.parent, x * scale, y * scale)
+    button:SetExtent(size * scale, size * scale)
+    if button.imageDrawable ~= nil then
+        button.normalTexturePath = constants.folderPath.."images/" .. texture
+        button.imageDrawable:RemoveAllAnchors()
+        button.imageDrawable:AddAnchor("TOPLEFT", button.parent, x * scale, y * scale)
+        button.imageDrawable:SetExtent(size * scale, size * scale)
+        button.imageDrawable:SetTexture(button.normalTexturePath)
+    end
+end
+
+-- Places a settings/form checkbox in the look of the window's layout: small boxes
+-- matching the side panel when wide, the big ones it was created with otherwise.
+function widgets.PlaceStyledCheckbox(id, parent, x, y, wide)
+    local cb = CheckBoxs[id]
+    if cb == nil then
+        return
+    end
+    if wide then
+        widgets.PlaceCheckbox(id, parent, x, y, {
+            width = 20,
+            height = 25,
+            imageSize = 16,
+            labelOffset = { 22, 0.5 },
+            labelColor = { 0.30, 0.19, 0.07 },
+        })
+        widgets.SetCheckboxTextures(id, cb.isRadio and "radio_on.png" or "check_on2.png", cb.isRadio and "radio_off.png" or "check_off2.png")
+    else
+        widgets.PlaceCheckbox(id, parent, x, y, {
+            width = 25,
+            height = 25,
+            -- CreateSkinnedCheckbox applies the scale twice to its label offset.
+            labelOffset = { 25 * settingsModule.Get("uiDrawScale"), 0 },
+            labelColor = { 0, 0, 0 },
+        })
+        widgets.SetCheckboxTextures(id, nil, nil)
+    end
+end
+
+-- Re-places a form's labels, inputs and buttons (made by the create functions here)
+-- for the window's layout: their created position plus window.formOffset, if any.
+function widgets.PlaceFormWidgets(formWidgets, window)
+    local offset = type(window.formOffset) == "table" and window.formOffset or { 0, 0 }
+    local scale = settingsModule.Get("uiDrawScale")
+    for _, widget in ipairs(formWidgets) do
+        if type(widget.createdX) == "number" then
+            widget:RemoveAllAnchors()
+            widget:AddAnchor("TOPLEFT", window, widget.createdX + (offset[1] * scale), widget.createdY + (offset[2] * scale))
+        end
+    end
+end
+
+-- Anchors a feature's main window button: the bottom corner on its side normally, or
+-- the side panel slot when the window's layout has one. side: "left" or "right".
+function widgets.PlaceActionButton(button, window, side)
+    local slots = window.actionButtonPositions
+    button:RemoveAllAnchors()
+    if type(slots) == "table" then
+        local scale = settingsModule.Get("uiDrawScale")
+        button:AddAnchor("TOPLEFT", window, slots[side][1] * scale, slots[side][2] * scale)
+    elseif side == "left" then
+        button:AddAnchor("BOTTOMLEFT", window, 10, -10)
+    else
+        button:AddAnchor("BOTTOMRIGHT", window, -10, -10)
+    end
+end
+
 -- Rebinds an existing checkbox's click callback without recreating the widget.
 function widgets.SetCheckboxOnClick(id, onClickFunction)
     if CheckBoxs[id] == nil then
@@ -399,6 +503,7 @@ function widgets.createButton(id, parent, text, x, y)
     local button = api.Interface:CreateWidget('button', id, parent)
     button:SetExtent(55, 26)
     button:AddAnchor("TOPLEFT", parent, x, y)
+    button.createdX, button.createdY = x, y -- for PlaceFormWidgets
     button:SetText(text)
     api.Interface:ApplyButtonSkin(button, BUTTON_BASIC.DEFAULT)
     button:Enable(true)
@@ -577,6 +682,7 @@ function widgets.createTextInput(id, parent, offsetX, offsetY, width, height, pl
     editBox:SetExtent(scaledWidth, scaledHeight)
     editBox:RemoveAllAnchors()
     editBox:AddAnchor("TOPLEFT", parent, scaledOffsetX, scaledInputOffsetY)
+    editBox.createdX, editBox.createdY = scaledOffsetX, scaledInputOffsetY -- for PlaceFormWidgets
     editBox:SetMaxTextLength(maxLength)
     editBox:SetCursorColor(0, 0, 0, 1)
     if editBox.SetInset ~= nil then
@@ -652,6 +758,7 @@ function widgets.createLabel(id, parent, text, offsetX, offsetY, fontSize, trans
     offsetX = offsetX * settingsModule.Get("uiDrawScale")
     offsetY = offsetY * settingsModule.Get("uiDrawScale")
     label:AddAnchor("TOPLEFT", offsetX, offsetY)
+    label.createdX, label.createdY = offsetX, offsetY -- for PlaceFormWidgets
     label:SetExtent(width or 255, height or 30)
     label:SetText(text)
     label.style:SetColor(FONT_COLOR.TITLE[1], FONT_COLOR.TITLE[2],
@@ -671,6 +778,28 @@ function widgets.createLabel(id, parent, text, offsetX, offsetY, fontSize, trans
     end
     label:Show(true)
     return label
+end
+
+-- Widgets of the main window that are shown and hidden together, like a small window
+-- of their own. (A real window would sit beside the main one, not in it: clicking the
+-- main window raises it over the other, which then looks like it vanished.)
+function widgets.CreateWidgetGroup()
+    local group = { visible = false, members = {} }
+    -- shown: false keeps the widget hidden even while the group is visible.
+    function group:SetShown(widget, shown)
+        self.members[widget] = shown
+        widget:Show(self.visible and shown)
+    end
+    function group:Show(visible)
+        self.visible = visible
+        for widget, shown in pairs(self.members) do
+            widget:Show(visible and shown)
+        end
+    end
+    function group:IsVisible()
+        return self.visible
+    end
+    return group
 end
 
 function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
@@ -697,6 +826,42 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
     listTable.setColSize = function(col, size)
         listTable.colSizes[col] = size
     end
+    -- Position, row height and column widths: as configured, or stretched over the
+    -- window's listArea (wide layout) with the extra width going to the text columns.
+    listTable._RowHeight = 63
+    listTable._RightEdge = nil
+    listTable._ExtraColumnWidth = 0
+    listTable.UpdateGeometry = function()
+        local area = listTable.parent.listArea
+        listTable._OffsetX, listTable._OffsetY = offsetX or 0, offsetY or 0
+        listTable._RowHeight = 63
+        listTable._RightEdge = nil
+        listTable._ExtraColumnWidth = 0
+        if type(area) ~= "table" then
+            return
+        end
+        local scale = settingsModule.Get("uiDrawScale")
+        listTable._OffsetX, listTable._OffsetY = area.x * scale, area.y * scale
+        listTable._RowHeight = area.rowHeight
+        listTable._RightEdge = (area.x + area.width) * scale
+        local used, textColumns = 0, 0
+        for col = 1, #listTable._Headers do
+            used = used + (listTable.colSizes[col] or 150)
+            if not (listTable.colConfigs[col] and listTable.colConfigs[col].isButton) then
+                textColumns = textColumns + 1
+            end
+        end
+        if textColumns > 0 then
+            listTable._ExtraColumnWidth = math.max(0, math.floor(((area.width * scale) - used) / textColumns))
+        end
+    end
+    listTable.ColumnWidth = function(col)
+        local width = listTable.colSizes[col] or 150
+        if listTable.colConfigs[col] and listTable.colConfigs[col].isButton then
+            return width
+        end
+        return width + listTable._ExtraColumnWidth
+    end
     listTable.SetPageControl = function(PageNumber, ItemsPerPage)
         listTable._PageNumber = PageNumber or 0
         listTable._ItemsPerPage = ItemsPerPage or 0
@@ -713,7 +878,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
     -- Labels default to 255px wide, which would spill over the next columns and sit
     -- on top of their buttons (swallowing clicks). Keep each one inside its column.
     listTable.FitLabelToColumn = function(label, col)
-        label:SetExtent(math.max(10, (listTable.colSizes[col] or 150) - 5), 30)
+        label:SetExtent(math.max(10, listTable.ColumnWidth(col) - 5), 30)
     end
     -- Pooled labels keep the last color they were given; set it on every use.
     -- color: {r, g, b[, a]} or nil for the normal title color.
@@ -758,6 +923,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
     end
     listTable.Update = function(data)
         listTable.ClearPage()
+        listTable.UpdateGeometry()
         local currentX = listTable._OffsetX
         local currentY = listTable._OffsetY
         for index, header in pairs(listTable._Headers) do
@@ -773,7 +939,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
             label:RemoveAllAnchors()
             label:AddAnchor("TOPLEFT", listTable.parent, currentX, currentY)
             table.insert(listTable.LabelsInUse, label)
-            currentX = currentX + (listTable.colSizes[index] or 150)
+            currentX = currentX + listTable.ColumnWidth(index)
             log.DevLog("done with header " .. tostring(index))
         end
         currentY = currentY + 30
@@ -810,7 +976,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
                             log.DevLog("Failed to get button from pool for cell: " .. tostring(cell))
                             return
                         end
-                        button:SetExtent((listTable.colSizes[columnIndex] or 150) - 10, 30)
+                        button:SetExtent(listTable.ColumnWidth(columnIndex) - 10, 30)
                         button:SetText(tostring(cell))
                         button:RemoveAllAnchors()
                         button:AddAnchor("TOPLEFT", listTable.parent, currentX, currentY+10)
@@ -862,9 +1028,9 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
                             rowLabels[columnIndex] = { label }
                         end
                     end
-                    currentX = currentX + (listTable.colSizes[columnIndex] or 150)
+                    currentX = currentX + listTable.ColumnWidth(columnIndex)
                 end
-                currentY = currentY + 63
+                currentY = currentY + listTable._RowHeight
                 entrysAdded = entrysAdded + 1
                 if listTable._ItemsPerPage > 0 and entrysAdded >= listTable._ItemsPerPage then
                     break
@@ -881,7 +1047,7 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
             BackButton:SetExtent(100, 30)
             BackButton:SetText("Back a page")
             BackButton:RemoveAllAnchors()
-            BackButton:AddAnchor("TOPLEFT", listTable.parent, 20, currentY+10)
+            BackButton:AddAnchor("TOPLEFT", listTable.parent, listTable._RightEdge and listTable._OffsetX or 20, currentY+10)
             function BackButton:OnClick()
                 if listTable._PageNumber > 0 then
                     listTable.SetPageControl(listTable._PageNumber - 1, listTable._ItemsPerPage)
@@ -910,7 +1076,11 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
             NextButton:SetExtent(100, 30)
             NextButton:SetText("Next page")
             NextButton:RemoveAllAnchors()
-            NextButton:AddAnchor("TOPRIGHT", listTable.parent, -20, currentY+10)
+            local rightInset = 20
+            if listTable._RightEdge ~= nil then
+                rightInset = listTable.parent:GetWidth() - listTable._RightEdge
+            end
+            NextButton:AddAnchor("TOPRIGHT", listTable.parent, -rightInset, currentY+10)
             function NextButton:OnClick()
                 if listTable._PageNumber < totalPages - 1 then
                     listTable.SetPageControl(listTable._PageNumber + 1, listTable._ItemsPerPage)
@@ -972,7 +1142,8 @@ function widgets.CreateListTable(parent, offsetX, offsetY, Headers)
 
 end
 
-function widgets.makeWindowDraggable(dragTarget, OnStartCallback, OnEndCallback, MoveEnableWithShift, SavePosition, SavePositionXKey, SavePositionYKey, DisableParentBinding, DisableBlockDragIfNotShift)
+-- CanMoveFreely: optional function; while it returns true the window moves without Shift.
+function widgets.makeWindowDraggable(dragTarget, OnStartCallback, OnEndCallback, MoveEnableWithShift, SavePosition, SavePositionXKey, SavePositionYKey, DisableParentBinding, DisableBlockDragIfNotShift, CanMoveFreely)
     DisableParentBinding = DisableParentBinding or false
     DisableBlockDragIfNotShift = DisableBlockDragIfNotShift or false
 
@@ -994,7 +1165,7 @@ function widgets.makeWindowDraggable(dragTarget, OnStartCallback, OnEndCallback,
 	function dragTarget:OnDragStart()
         local moveEnabled = true
         if MoveEnableWithShift then
-            moveEnabled = api.Input:IsShiftKeyDown()
+            moveEnabled = api.Input:IsShiftKeyDown() or (CanMoveFreely ~= nil and CanMoveFreely() == true)
         end
 		if moveEnabled == false and DisableBlockDragIfNotShift == false then
            	return

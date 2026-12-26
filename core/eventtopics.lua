@@ -54,6 +54,8 @@ local eventtopics = {
 			forcedUIMode = "ui.forcedMode",
 			forcedUIModeReady = "ui.forcedModeReady",
 			requestUIMode = "ui.requestMode",
+			layoutChanged = "ui.layoutChanged", -- the setting changed
+			layoutApplied = "ui.layoutApplied", -- the main window has been re-arranged
 		},
 		icons = {
 			drawIcon = "icons.drawIcon",

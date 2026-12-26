@@ -31,6 +31,22 @@ to zoom in CTRL + mouse wheel up/down to zoom in and out, 1 full map plus 4 zoom
 when not in the full map view click and drag on the map to pan around the world, you can also click on the my location button
 from the right hand side menu to goto your current location (looks like a crosshair)
 
+### Wide layout
+
+tick "Wide layout (like the game map)" in settings > Config to swap the tall window for a landscape one shaped like
+the in game world map, with a side panel holding the map list, tools and zoom buttons (1 to 5) so you do not need the mouse wheel. fully zoomed out it fits the full width of the world,
+drag up/down to see the rest. untick it to go back, no reload needed
+
+### Map style controls
+
+tick "Map style controls (no Shift / Ctrl)" in settings > Config to work the window like the in game map:
+
+- drag the map to pan around
+- drag the title bar to move the window (the tall window has no title bar over its map, hold left shift and drag there)
+- mouse wheel over the map to zoom
+
+the shift and CTRL ways keep working too
+
 ### Move it around
 
 all on screen elements can be moved by holding left shift and holding left mouse button 
