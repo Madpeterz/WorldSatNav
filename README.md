@@ -34,7 +34,7 @@ from the right hand side menu to goto your current location (looks like a crossh
 ### Wide layout
 
 tick "Wide layout (like the game map)" in settings > Config to swap the tall window for a landscape one shaped like
-the in game world map, with a side panel holding the map list, tools and zoom buttons (1 to 5) so you do not need the mouse wheel. fully zoomed out it fits the full width of the world,
+the in game world map, with a side panel holding the map list, tools and zoom buttons (0 to 5) so you do not need the mouse wheel. zoom 0 shows the whole map at once, zoom 1 fits the full width of the world,
 drag up/down to see the rest. untick it to go back, no reload needed
 
 ### Map style controls

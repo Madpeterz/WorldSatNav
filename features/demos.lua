@@ -212,7 +212,7 @@ local function CreateDemoAddUI(onClickCallback)
 	overlayWnd:SetExtent(35*settingsModule.Get("uiDrawScale"), 40*settingsModule.Get("uiDrawScale"))
 	overlayWnd:AddAnchor("TOPLEFT", "UIParent", settingsModule.Get("OpenDemoAddButtonX"), settingsModule.Get("OpenDemoAddButtonY"))
 	overlayWnd.bg = overlayWnd:CreateImageDrawable("bg", "background")
-	overlayWnd.bg:SetTexture(constants.folderPath.."images/ui/demo_add.png")
+	overlayWnd.bg:SetTexture(constants.folderPath.."images/ui/demo_add.dds")
 	overlayWnd.bg:AddAnchor("TOPLEFT", overlayWnd, "TOPLEFT", 0, 0)
 	overlayWnd.bg:SetExtent(35*settingsModule.Get("uiDrawScale"), 40*settingsModule.Get("uiDrawScale"))
 	overlayWnd.bg:Show(true)
@@ -234,12 +234,12 @@ local function CreateDemoAddUI(onClickCallback)
 	function clickBtn:HoverStart()
 		local mouseX, mouseY = overlayWnd:GetEffectiveOffset()
 		api.Interface:SetTooltipOnPos("Show demo add", overlayWnd, mouseX + overlayWnd:GetWidth(), mouseY + (overlayWnd:GetHeight()*2))
-		overlayWnd.bg:SetTexture(constants.folderPath.."images/ui/demo_add_hover.png")
+		overlayWnd.bg:SetTexture(constants.folderPath.."images/ui/demo_add_hover.dds")
 	end
 
 	function clickBtn:HoverEnd()
 		api.Interface:SetTooltipOnPos("", overlayWnd, 0, 0)
-		overlayWnd.bg:SetTexture(constants.folderPath.."images/ui/demo_add.png")
+		overlayWnd.bg:SetTexture(constants.folderPath.."images/ui/demo_add.dds")
 	end
 	clickBtn:SetHandler("OnEnter", clickBtn.HoverStart)
 	clickBtn:SetHandler("OnLeave", clickBtn.HoverEnd)
@@ -371,7 +371,7 @@ function demos.RequestDemosForRender()
 		if skipThis == false then
 			local thisEntry = {
 				sextant = entry.sextent,
-				texture = "icons/demo.png",
+				texture = "icons/demo.dds",
 				sourceType = "Demo",
 				customIconSize = 15,
 			}

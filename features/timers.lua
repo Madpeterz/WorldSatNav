@@ -259,7 +259,7 @@ local function TimerTexture(timer)
 	if IsDone(timer) then
 		return constants.icons.orbDone
 	end
-	return "icons/taming_" .. timer.color .. ".png"
+	return "icons/taming_" .. timer.color .. ".dds"
 end
 
 local function ShowModeButtons(visible)

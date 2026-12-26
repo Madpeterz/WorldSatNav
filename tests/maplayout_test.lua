@@ -27,9 +27,33 @@ return function(t, env)
         end
     end)
 
-    t.test("fully zoomed out wide view shows the whole map width", function()
+    t.test("wide zoom 1 shows the whole map width", function()
         local level = load().wide.levels[1]
         t.eq(level.viewWidth, level.width)
+    end)
+
+    t.test("wide zoom 0 shows the whole map, unstretched and inside the frame", function()
+        local maplayout = load()
+        local wide = maplayout.wide
+        local level = wide.levels[wide.minZoom + 1]
+        t.eq(level.level, wide.minZoom)
+        t.eq(level.viewWidth, level.width)
+        t.eq(level.viewHeight, level.height)
+        local scaleX = wide.mapWidth / level.viewWidth
+        local scaleY = wide.mapHeight / level.viewHeight
+        t.eq(math.abs(scaleX / scaleY - 1) < 0.01, true)
+        t.eq(maplayout.standard.levels[maplayout.standard.minZoom + 1].level, 0)
+    end)
+
+    t.test("a spot keeps its map fraction between zoom 0 and the other levels", function()
+        local maplayout = load()
+        local full, first = maplayout.wide.levels[0], maplayout.wide.levels[1]
+        local x, y = maplayout.FromNormalized(full, maplayout.ToNormalized(first, 200, 300))
+        t.eq(x, 570)
+        t.eq(y, 300)
+        -- the same shift the icons get from the zero point
+        t.eq(full.zeroPointX - first.zeroPointX, x - 200)
+        t.eq(maplayout.ToNormalized(full, 0, 0) < 0, true)
     end)
 
     t.test("wide side panel buttons stay between the map and the window edge", function()
@@ -39,7 +63,7 @@ return function(t, env)
             local x = wide.modeButtonPosition(index)
             t.eq(x > mapRight and x + wide.modeButtonSize[1] < wide.windowWidth, true)
         end
-        for level = 0, #wide.levels - 1 do
+        for level = wide.minZoom, #wide.levels - 1 do
             local x = wide.zoomButtonPosition(level)
             t.eq(x > mapRight and x + wide.zoomButtonSize < wide.windowWidth, true)
         end

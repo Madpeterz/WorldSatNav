@@ -42,11 +42,11 @@ local function SextantFromInfo(info)
 	return sextant
 end
 
--- Grades with an images/icons/map_grade_<grade>.png texture.
+-- Grades with an images/icons/map_grade_<grade>.dds texture.
 local GRADE_ICON_TEXTURES = {
-	rare = "icons/map_grade_rare.png",
-	arcane = "icons/map_grade_arcane.png",
-	heroic = "icons/map_grade_heroic.png",
+	rare = "icons/map_grade_rare.dds",
+	arcane = "icons/map_grade_arcane.dds",
+	heroic = "icons/map_grade_heroic.dds",
 }
 local MAP_ICON_SIZE = 7
 local MAP_ICON_SIZE_STEP = 2 -- ColorMapIconByGrade: extra size per map at the location, up to 3
@@ -56,7 +56,7 @@ local function renderMapFromStorage(sextant, count, grade)
 	if textureCount > 3 then
 		textureCount = 3
 	end
-	local texture = "icons/marker"..textureCount..".png"
+	local texture = "icons/marker"..textureCount..".dds"
 	local iconSize = MAP_ICON_SIZE
 	if settings.Get("ColorMapIconByGrade") == true then
 		-- Grade picks the texture, count only drives the size. Unknown grades
@@ -321,7 +321,7 @@ local function FlashModeTick()
 	local currentItemKey = helpers.SextantKey(currentItemSextant)
 	if currentItemKey ~= selectedItem then
 		selectedItem = currentItemKey
-		eventbus.TriggerEventImmediate(eventtopics.topics.render.flashIcon, currentItemSextant, "icons/marker1.png", "Map", 10)
+		eventbus.TriggerEventImmediate(eventtopics.topics.render.flashIcon, currentItemSextant, "icons/marker1.dds", "Map", 10)
 	end
 end
 

@@ -12,7 +12,7 @@ local shipDataFilePath = "WorldSatNav/data/ships.dat"
 
 local vistitedShips = {}
 
-ships.SelectedShipTexture = constants.folderPath.."images/icons/shipactive.png"
+ships.SelectedShipTexture = constants.folderPath.."images/icons/shipactive.dds"
 local lastSelectedShipSextant = nil
 
 local function makeLocData(ship)
@@ -41,7 +41,7 @@ function ships.SelectShipBySextant(sextant, ShowMapMarker, displayName)
 	end
 	lastSelectedShipSextant = sextant
 	helpers.DevLog("Selecting ship with sextant: " .. helpers.SextantKey(sextant))
-	eventbus.TriggerEvent(eventtopics.topics.icons.ChangeIcon, sextant, "icons/shipactive.png", "Ship")
+	eventbus.TriggerEvent(eventtopics.topics.icons.ChangeIcon, sextant, "icons/shipactive.dds", "Ship")
 	eventbus.TriggerEvent(eventtopics.topics.tracking.custom, sextant, "Ship", ShowMapMarker or false, displayName)
 end
 
@@ -121,7 +121,7 @@ function ships.RequestShipsForRender()
 			if LastSelectedSextantKey ~= nil and shipKey == LastSelectedSextantKey then
 				thisEntry = {
 					sextant = entry.sextant,
-					texture = "icons/shipactive.png",
+					texture = "icons/shipactive.dds",
 					sourceType = "Ship",
 					customIconSize = 7,
 				}
@@ -129,7 +129,7 @@ function ships.RequestShipsForRender()
 			else
 				thisEntry = {
 					sextant = entry.sextant,
-					texture = "icons/ship.png",
+					texture = "icons/ship.dds",
 					sourceType = "Ship",
 					customIconSize = 7,
 				}

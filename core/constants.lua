@@ -43,8 +43,8 @@ local Constants = {
 
 	-- Map icon sets shared between features
 	icons = {
-		orbCount = 5,              -- colored orbs images/icons/taming_0..(orbCount-1).png (taming spots, timers)
-		orbDone = "icons/taming_done.png", -- grey orb for a single timer that has fired
+		orbCount = 5,              -- colored orbs images/icons/taming_0..(orbCount-1).dds (taming spots, timers)
+		orbDone = "icons/taming_done.dds", -- grey orb for a single timer that has fired
 	},
 	
 	-- Game-specific constants

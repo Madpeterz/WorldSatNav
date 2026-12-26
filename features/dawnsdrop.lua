@@ -156,7 +156,7 @@ local GUIDED_TYPES = {
 	["Old Jar"] = 15,
 	["Old Relic Container"] = true,
 }
-local GUIDED_HIGHLIGHT_TEXTURE = "icons/marker3.png"
+local GUIDED_HIGHLIGHT_TEXTURE = "icons/marker3.dds"
 local guidedLocations = {}       -- { {sextant=, key=}, ... } for the currently rendered guided type
 local guidedActiveType = nil     -- "task/itemType" id of the set held in guidedLocations/visitedGuided
 local guidedActiveItemType = nil -- bare itemType of that set, for GUIDED_TYPES TTL lookups
@@ -186,7 +186,7 @@ local ShowDevModeButtons -- forward declaration; assigned below
 -- Taming: one data file per monster in data/Taming (outside data/Dawnsdrop).
 -- No faction sides. Entries are stored as { sextant, name } (not the
 -- location/group shape the other types use) and render with one of
--- TAMING_ICON_COUNT colored orbs (images/icons/taming_<n>.png) picked from the name.
+-- TAMING_ICON_COUNT colored orbs (images/icons/taming_<n>.dds) picked from the name.
 local TAMING_TASK = "Taming"
 local TAMING_ICON_COUNT = constants.icons.orbCount
 
@@ -198,7 +198,7 @@ local function TamingIconTexture(name)
 	for letter in string.lower(tostring(name or "")):gmatch("%a") do
 		sum = sum + (string.byte(letter) - string.byte("a") + 1)
 	end
-	return "icons/taming_" .. (sum % TAMING_ICON_COUNT) .. ".png"
+	return "icons/taming_" .. (sum % TAMING_ICON_COUNT) .. ".dds"
 end
 
 -- Current text of a POI dev-row text box, trimmed; nil when empty/unavailable.
@@ -448,7 +448,7 @@ local function AppendTypeIcons(iconsData, task, itemType, guided, selectedKey, p
 			hidden = true -- already looted this run; drop it like ships drop visited ships
 		end
 		if not hidden then
-			local texture = "icons/marker1.png"
+			local texture = "icons/marker1.dds"
 			local iconSize = 5
 			if task == TAMING_TASK then
 				-- Taming markers are colored per monster name.
@@ -461,12 +461,12 @@ local function AppendTypeIcons(iconsData, task, itemType, guided, selectedKey, p
 				if objType ~= "east" and objType ~= "shared" then
 					objType = "west" -- west / untagged
 				end
-				texture = "icons/tp_orb_" .. objType .. ".png"
+				texture = "icons/tp_orb_" .. objType .. ".dds"
 			elseif entry.group == 2 then
-				texture = "icons/marker2.png"
+				texture = "icons/marker2.dds"
 				iconSize = 8
 			elseif entry.group == 3 then
-				texture = "icons/marker3.png"
+				texture = "icons/marker3.dds"
 				iconSize = 9
 			end
 			if guided then
@@ -670,7 +670,7 @@ local function CreateUI(parent, width, height)
 	window.Background = parent:CreateImageDrawable("dawnsdropBackground", "background")
 	window.Background:SetExtent(windowWidth, windowHeight)
 	window.Background:AddAnchor("TOPLEFT", parent, "TOPLEFT", 0, height)
-	window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
+	window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.dds")
 	window.Background:SetColor(1, 1, 1, 0.9)
 
 	local taskNames = GetTaskNames()
@@ -734,7 +734,7 @@ local function CreateDevModeButtons(mapUI)
 	devModeButtonsBackground = mapUI:CreateImageDrawable("dawnsdropDevModeBackground", "background")
 	devModeButtonsBackground:SetExtent(rowWidth * uiScale, 26 * uiScale)
 	devModeButtonsBackground:AddAnchor("TOPLEFT", mapUI, "TOPLEFT", (margin - 5) * uiScale, (y - 3) * uiScale)
-	devModeButtonsBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
+	devModeButtonsBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.dds")
 	devModeButtonsBackground:SetColor(1, 1, 1, 0.9)
 	devModeButtonsBackground:Show(false)
 
@@ -783,7 +783,7 @@ local function CreateDevModeButtons(mapUI)
 	poiSideButtonsBackground = mapUI:CreateImageDrawable("dawnsdropPoiSideBackground", "background")
 	poiSideButtonsBackground:SetExtent(poiRowWidth * uiScale, 26 * uiScale)
 	poiSideButtonsBackground:AddAnchor("TOPLEFT", mapUI, "TOPLEFT", (margin - 5) * uiScale, (poiRowY - 3) * uiScale)
-	poiSideButtonsBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
+	poiSideButtonsBackground:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.dds")
 	poiSideButtonsBackground:SetColor(1, 1, 1, 0.9)
 	poiSideButtonsBackground:Show(false)
 

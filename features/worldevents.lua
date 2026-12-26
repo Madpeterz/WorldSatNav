@@ -12,43 +12,43 @@ local loadedDemoEvents = false
 local triggeredEvents = {
     ["Sunfish"] = {
         ["keyword"] = "swarm of Sunfish",
-        ["icon"] = "events/sunfish.png",
+        ["icon"] = "events/sunfish.dds",
         ["type"] = "Fishing",
         ["value"] = "Low/Mid"
     },
     ["Perdita"] = {
         ["keyword"] = "Perdita Statue Torso",
-        ["icon"] = "events/perdita.png",
+        ["icon"] = "events/perdita.dds",
         ["type"] = "Packs",
         ["value"] = "High"
     },
     ["Leviathan"] = {
         ["keyword"] = "Leviathan carcass",
-        ["icon"] = "events/leviathan.png",
+        ["icon"] = "events/leviathan.dds",
         ["type"] = "Nation buff",
         ["value"] = "Game breaking"
     },
     ["Warehouse"] = {
         ["keyword"] = "are being unlocked",
-        ["icon"] = "events/warehouse.png",
+        ["icon"] = "events/warehouse.dds",
         ["type"] = "Packs",
         ["value"] = "High"
     },
     ["WarehouseRaid"] = {
         ["keyword"] = "Territory Warehouse",
-        ["icon"] = "events/warehouse-raid.png",
+        ["icon"] = "events/warehouse-raid.dds",
         ["type"] = "Packs",
         ["value"] = "High"
     },
     ["Crate"] = {
         ["keyword"] = "mysterious crate",
-        ["icon"] = "events/crate.png",
+        ["icon"] = "events/crate.dds",
         ["type"] = "Packs",
         ["value"] = "Mid"
     },
     ["Delphinad Ghostship"] = {
         ["keyword"] = "has been |cFFF5CB65destroyed",
-        ["icon"] = "events/ghostship.png",
+        ["icon"] = "events/ghostship.dds",
         ["type"] = "Packs",
         ["value"] = "Mid"
     }

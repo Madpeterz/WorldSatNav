@@ -15,8 +15,8 @@ local function resolveCheckboxTextures(isRadio, customTextureChecked, customText
         radioAddon = "radio_"
     end
 
-    local useTextureChecked = constants.folderPath.."images/controls/" .. radioAddon .. "checked.png"
-    local useTextureUnchecked = constants.folderPath.."images/controls/" .. radioAddon .. "unchecked.png"
+    local useTextureChecked = constants.folderPath.."images/controls/" .. radioAddon .. "checked.dds"
+    local useTextureUnchecked = constants.folderPath.."images/controls/" .. radioAddon .. "unchecked.dds"
 
     if type(customTextureChecked) == "string" and customTextureChecked ~= "" then
         useTextureChecked = constants.folderPath.."images/controls/" .. customTextureChecked
@@ -329,7 +329,7 @@ function widgets.PlaceStyledCheckbox(id, parent, x, y, wide)
             labelOffset = { 22, 0.5 },
             labelColor = { 0.30, 0.19, 0.07 },
         })
-        widgets.SetCheckboxTextures(id, cb.isRadio and "radio_on.png" or "check_on2.png", cb.isRadio and "radio_off.png" or "check_off2.png")
+        widgets.SetCheckboxTextures(id, cb.isRadio and "radio_on.dds" or "check_on2.dds", cb.isRadio and "radio_off.dds" or "check_off2.dds")
     else
         widgets.PlaceCheckbox(id, parent, x, y, {
             width = 25,

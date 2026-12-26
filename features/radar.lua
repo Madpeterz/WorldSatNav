@@ -84,7 +84,7 @@ local function setBackgroundMode(mode)
 		return
 	end
 	currentBackgroundMode = mode
-	local texture = mode == "close" and "range_close.png" or "range_far.png"
+	local texture = mode == "close" and "range_close.dds" or "range_far.dds"
 	RADAR_WINDOW.background:SetTexture(constants.folderPath .. "images/radar/" .. texture)
 end
 
@@ -164,7 +164,7 @@ function radar.update(dt)
 	local xOffset = smoothedRadius * math.sin(rad)
 	local yOffset = (TITLE_HEIGHT * scale) - (smoothedRadius * math.cos(rad))
 
-	-- target.png is a WINDOW_SIZE-sized canvas with its dot pre-centered, so
+	-- target.dds is a WINDOW_SIZE-sized canvas with its dot pre-centered, so
 	-- shifting the whole image by (xOffset, yOffset) moves the embedded dot
 	-- from the circle's center to the correct on-screen spot.
 	-- Re-anchoring is two engine calls; skip it once the smoothing has settled.
@@ -303,7 +303,7 @@ local function createRadarUI()
 	window.panelBackground = window:CreateImageDrawable("radarPanelBackground", "background")
 	window.panelBackground:AddAnchor("TOPLEFT", window, 0, 0)
 	window.panelBackground:SetExtent(WINDOW_SIZE * scale, PANEL_HEIGHT * scale)
-	window.panelBackground:SetTexture(constants.folderPath .. "images/trackerbackground.png")
+	window.panelBackground:SetTexture(constants.folderPath .. "images/trackerbackground.dds")
 	window.panelBackground:SetColor(0.5, 0.5, 0.5, 0.6)
 	window.panelBackground:Show(true)
 
@@ -313,13 +313,13 @@ local function createRadarUI()
 	window.background = window:CreateImageDrawable("radarBackground", "background")
 	window.background:AddAnchor("TOPLEFT", window, 0, TITLE_HEIGHT * scale)
 	window.background:SetExtent(WINDOW_SIZE * scale, WINDOW_SIZE * scale)
-	window.background:SetTexture(constants.folderPath .. "images/radar/range_far.png")
+	window.background:SetTexture(constants.folderPath .. "images/radar/range_far.dds")
 	window.background:Show(true)
 
 	window.dot = window:CreateImageDrawable("radarDot", "overlay")
 	window.dot:SetExtent(WINDOW_SIZE * scale, WINDOW_SIZE * scale)
 	window.dot:AddAnchor("TOPLEFT", window, 0, TITLE_HEIGHT * scale)
-	window.dot:SetTexture(constants.folderPath .. "images/radar/target.png")
+	window.dot:SetTexture(constants.folderPath .. "images/radar/target.dds")
 	window.dot:Show(true)
 
 	window.distanceLabel = helpers.createLabel("radarDistanceLabel", window, "Distance: 0.0m", 10, TITLE_HEIGHT + WINDOW_SIZE + 5, 14)

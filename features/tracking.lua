@@ -335,7 +335,7 @@ end
 
 
 
--- The arrow is one north-pointing picture (images/arrows/n.png) turned with SetRotation,
+-- The arrow is one north-pointing picture (images/arrows/n.dds) turned with SetRotation,
 -- not one picture per 16-point direction. An image drawable rotated by `arg` degrees
 -- (about its centre) points at (180 - arg): 0 points down and larger values turn it
 -- counterclockwise (found in game with the ArrowSpin test addon). So a bearing b
@@ -354,7 +354,7 @@ local function setArrowTexture(name)
 		return
 	end
 	arrowTexture = name
-	TRACK_WINDOW.arrow:SetTexture(constants.folderPath.."images/arrows/" .. name .. ".png")
+	TRACK_WINDOW.arrow:SetTexture(constants.folderPath.."images/arrows/" .. name .. ".dds")
 end
 
 local function drawArrowAngle(bearing)
@@ -670,7 +670,7 @@ local function createTrackUI(onCloseCallback)
 	end
 	TRACK_WINDOW:AddAnchor("TOPLEFT", "UIParent", settings.Get("TrackingWindowX"), settings.Get("TrackingWindowY"))
 	TRACK_WINDOW.bg = TRACK_WINDOW:CreateImageDrawable("trackwindowbg", "background")
-	TRACK_WINDOW.bg:SetTexture(constants.folderPath.."images/trackerbackground.png")
+	TRACK_WINDOW.bg:SetTexture(constants.folderPath.."images/trackerbackground.dds")
 	local bg = constants.tracking.backgroundColor
 	TRACK_WINDOW.bg:SetColor(0.5, 0.5, 0.5, 0.6)
 	TRACK_WINDOW.bg:SetExtent(335*settings.Get("uiDrawScale"), 125*settings.Get("uiDrawScale"))
@@ -680,7 +680,7 @@ local function createTrackUI(onCloseCallback)
 	TRACK_WINDOW:Show(false)
 
 	TRACK_WINDOW.arrow = TRACK_WINDOW:CreateImageDrawable("trackarrow", "overlay")
-	TRACK_WINDOW.arrow:SetTexture(constants.folderPath.."images/arrows/n.png")
+	TRACK_WINDOW.arrow:SetTexture(constants.folderPath.."images/arrows/n.dds")
 	TRACK_WINDOW.arrow:AddAnchor("TOPLEFT", TRACK_WINDOW, 20, 30*settings.Get("uiDrawScale"))
 	TRACK_WINDOW.arrow:SetExtent(64*settings.Get("uiDrawScale"), 64*settings.Get("uiDrawScale"))
 	TRACK_WINDOW.arrow:Show(true)

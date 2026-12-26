@@ -130,7 +130,7 @@ local function CreateUI(parent, width, height)
     window.Background = parent:CreateImageDrawable("gotoBackground", "background")
     window.Background:SetExtent(260 * uiScale, 50 * uiScale)
     window.Background:AddAnchor("TOPLEFT", parent, "TOPLEFT", 0, height)
-    window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.png")
+    window.Background:SetTexture(api.baseDir .. "/WorldSatNav/images/mainuibackground3.dds")
     window.Background:SetColor(1,1,1,0.9)
     window.textinput = helpers.createTextInput("textinput", parent, 10, 0, 175, 20, DEFAULT_HINT, GOTO_MAX_TEXT_LENGTH, DEFAULT_LABEL, function(text)
         GOTO_TARGET_TEXT = text

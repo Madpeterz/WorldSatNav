@@ -33,7 +33,7 @@ local function createAlertWindow(onCloseCallback, onTrackCallback)
     local background = window:CreateImageDrawable("alertbackground", "background")
     background:AddAnchor("TOPLEFT", window, 0, 0)
     background:SetExtent(300, 258)
-    background:SetTexture(constants.folderPath.."images/alertbackground2.png")
+    background:SetTexture(constants.folderPath.."images/alertbackground2.dds")
     window.background = background
 
     helpers.makeWindowDraggable(window, nil, nil, true, true, "OpenDemoAlertWindowX", "OpenDemoAlertWindowY", false, false)
