@@ -232,10 +232,11 @@ return function(t, env)
     t.test("learns that TimeToDate wants milliseconds", function()
         local datetime, api = load(utc(2026, 1, 10, 10, 0, 0))
         api._timeToDate = function(timestamp)
-            if timestamp < 1e11 then
+            local value = tonumber(timestamp)
+            if value < 1e11 then
                 return nil
             end
-            return os.date("!*t", timestamp / 1000)
+            return os.date("!*t", value / 1000)
         end
         t.eq(datetime.ParseDateTimeToUnixtime("2026-01-10", "20:00"), T(utc(2026, 1, 10, 20, 0, 0)))
     end)

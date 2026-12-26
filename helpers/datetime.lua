@@ -551,12 +551,19 @@ local TIME_TO_DATE_SCALES = {1, 1000, 0.001}
 local timeToDateScale = nil
 local loggedDateFallback = false
 
+-- The client's TimeToDate takes the timestamp as a string, like GetLocalTime returns
+-- it ("Function .TimeToDate(timeString) expect parameter 1 of type String"). A number
+-- gets a script warning in ArcheAge.log on every call and no date back.
+local function callTimeToDate(value)
+    return api.Time:TimeToDate(string.format("%.0f", value))
+end
+
 local function timeToDateTable(timestamp)
     if timeToDateScale ~= nil then
-        return api.Time:TimeToDate(timestamp * timeToDateScale)
+        return callTimeToDate(timestamp * timeToDateScale)
     end
     for _, scale in ipairs(TIME_TO_DATE_SCALES) do
-        local dateTable = api.Time:TimeToDate(timestamp * scale)
+        local dateTable = callTimeToDate(timestamp * scale)
         if dateTable ~= nil then
             timeToDateScale = scale
             log.DevLog("TimeToDate answers for timestamps scaled by " .. tostring(scale))
