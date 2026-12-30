@@ -102,6 +102,7 @@ end
 
 -- opts.now: value GetLocalTime returns (settable later via api._now)
 -- opts.gameZone: offset function for TimeToDate (default UTC); false = TimeToDate returns nil
+-- Like the client, TimeToDate only answers a timestamp passed as a string; a number gets nil.
 -- opts.settings: table returned by GetSettings
 function env.newApi(opts)
     opts = opts or {}
@@ -127,10 +128,11 @@ function env.newApi(opts)
             if api._timeToDate ~= nil then
                 return api._timeToDate(timestamp)
             end
-            if api._gameZone == false or type(timestamp) ~= "number" then
+            local seconds = type(timestamp) == "string" and tonumber(timestamp) or nil
+            if api._gameZone == false or seconds == nil then
                 return nil
             end
-            return realDate("!*t", timestamp + api._gameZone(timestamp))
+            return realDate("!*t", seconds + api._gameZone(seconds))
         end,
     }
     api.GetSettings = function()
